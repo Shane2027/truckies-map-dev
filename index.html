@@ -47,18 +47,23 @@
  #plannerToggle { top: 8px; left: 8px; }
  .info-bar { bottom: 8px; left: 8px; right: 8px; padding: 8px 10px; }
 }
-    </style>
+    header { gap: 10px; flex-wrap: wrap; }
+header h1 { flex: 1 1 180px; }
+#plannerToggle { position: static; width: auto; flex: 0 0 auto; margin: 0; box-shadow: none; padding: 8px 12px; }
+.panel { top: 12px; }
+@media(max-width:640px) { header h1 { flex-basis: 100%; } .panel { top: 12px; } }
+</style>
 </head>
 <body>
   <header>
     <h1>🚛 Truckies Atlas AU</h1>
+    <button id="plannerToggle" type="button" aria-controls="plannerPanel" aria-expanded="true">Hide Planner</button>
     <span class="badge">PROTOTYPE</span>
   </header>
 
   <div id="map"></div>
 
-      <button id="plannerToggle" type="button" aria-controls="plannerPanel" aria-expanded="true">Hide Planner</button>
-    <div class="panel" id="plannerPanel">
+      <div class="panel" id="plannerPanel">
     <h2>Route Planner</h2>
     <label for="start">Start Location</label>
     <input type="text" id="start" placeholder="e.g. Darwin, NT or Perth, WA" oninput="showSuggestions(this, 'startSuggestions')">
@@ -125,7 +130,7 @@
     </div>
     <div id="directionsPanel" style="display:none;margin-top:12px;max-height:220px;overflow:auto;background:#1e293b;border-radius:8px;padding:10px;font-size:12px;"></div>
     <div class="disclaimer">
-      Indicative only. Always confirm with the official NHVR National Network Map (maps.nhvr.gov.au) and state authorities. Route follows real roads via OSRM. Production version will pull live NHVR approved networks. Icon locations refined from official HVSS lists.
+      Indicative only. Always confirm with the official NHVR National Network Map (maps.nhvr.gov.au) and state authorities. Route follows real roads via OSRM. Production version will pull live NHVR approved networks. Unverified preloaded locations have been removed. Manually added points are not independently verified. No route is confirmed as heavy-vehicle approved by this prototype.
     </div>
   </div>
 
@@ -178,123 +183,10 @@
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
 
     // NHVR / state Heavy Vehicle Safety Stations & inspection points (refined highway coords)
-    const inspectionStations = [
-      // NSW - Official NHVR HVSS
-      { id: 1, name: "Mt Boyce HVSS", coords: [150.2745, -33.6172], status: "cold", state: "NSW" },
-      { id: 2, name: "Mt White HVSS (M1)", coords: [151.1948, -33.4519], status: "cold", state: "NSW" },
-      { id: 3, name: "Marulan HVSS (Hume)", coords: [150.0147, -34.7051], status: "hot", state: "NSW" },
-      { id: 4, name: "Twelve Mile Creek HVSS", coords: [151.8675, -32.6402], status: "cold", state: "NSW" },
-      { id: 5, name: "Chinderah HVSS", coords: [153.5402, -28.2601], status: "cold", state: "NSW" },
-      { id: 6, name: "Pine Creek HVSS (Pacific)", coords: [152.9908, -30.4167], status: "cold", state: "NSW" },
-      { id: 7, name: "Halfway Creek HVSS", coords: [153.0942, -29.9351], status: "unknown", state: "NSW" },
-      { id: 8, name: "Bell HVSS", coords: [150.2853, -33.5108], status: "cold", state: "NSW" },
-      { id: 9, name: "Kankool HVSS", coords: [150.7679, -31.6982], status: "cold", state: "NSW" },
-      { id: 10, name: "Ballimore HVSS", coords: [148.9498, -32.1201], status: "cold", state: "NSW" },
-      { id: 11, name: "Daroobalgie HVSS (Newell)", coords: [148.0102, -33.3501], status: "hot", state: "NSW" },
-      { id: 12, name: "Pheasants Nest", coords: [150.6361, -34.2832], status: "cold", state: "NSW" },
-      { id: 13, name: "Hexham", coords: [151.6803, -32.8301], status: "cold", state: "NSW" },
-      // QLD
-      { id: 14, name: "Coolangatta Border Check", coords: [153.5331, -28.1678], status: "cold", state: "QLD" },
-      { id: 15, name: "Toowoomba HV Check", coords: [151.9502, -27.5601], status: "hot", state: "QLD" },
-      { id: 16, name: "Goondiwindi Border", coords: [150.3101, -28.5502], status: "cold", state: "QLD" },
-      { id: 17, name: "Roma HV Station", coords: [148.7901, -26.5702], status: "cold", state: "QLD" },
-      { id: 18, name: "Brisbane HV Inspection", coords: [153.0301, -27.4702], status: "cold", state: "QLD" },
-      // VIC
-      { id: 19, name: "Barnawartha HVSS", coords: [146.6701, -36.1002], status: "hot", state: "VIC" },
-      { id: 20, name: "Calder Park", coords: [144.7501, -37.6802], status: "cold", state: "VIC" },
-      { id: 21, name: "Little River", coords: [144.5001, -37.9802], status: "cold", state: "VIC" },
-      { id: 22, name: "Euroa HV Check", coords: [145.5701, -36.7502], status: "cold", state: "VIC" },
-      { id: 23, name: "Benalla HV Check", coords: [145.9801, -36.5502], status: "cold", state: "VIC" },
-      // SA
-      { id: 24, name: "Yamba (Sturt Hwy)", coords: [140.9001, -34.2002], status: "hot", state: "SA" },
-      { id: 25, name: "Tailem Bend", coords: [139.4501, -35.2502], status: "cold", state: "SA" },
-      { id: 26, name: "Port Wakefield", coords: [138.1501, -34.1802], status: "cold", state: "SA" },
-      { id: 27, name: "Adelaide (Gepps Cross)", coords: [138.6201, -34.8402], status: "cold", state: "SA" },
-      { id: 28, name: "Border Village (Nullarbor)", coords: [129.0001, -31.6402], status: "cold", state: "SA" },
-      // NT & WA
-      { id: 29, name: "Darwin Heavy Vehicle Inspection", coords: [130.8401, -12.4602], status: "cold", state: "NT" },
-      { id: 30, name: "Katherine Weighbridge", coords: [132.2601, -14.4702], status: "hot", state: "NT" },
-      { id: 31, name: "Tennant Creek Inspection", coords: [134.2301, -19.6502], status: "cold", state: "NT" },
-      { id: 32, name: "Alice Springs HV Station", coords: [133.8801, -23.7002], status: "unknown", state: "NT" },
-      { id: 33, name: "Port Hedland RAV Check", coords: [118.5801, -20.3102], status: "cold", state: "WA" },
-      { id: 34, name: "Muchea (Great Northern)", coords: [115.975, -31.580], status: "cold", state: "WA" },
-      { id: 35, name: "Norseman (Eyre Hwy)", coords: [121.780, -32.200], status: "cold", state: "WA" }
-    ];
+    const inspectionStations = [];
 
     // Roadhouses & truck stops on main routes (expanded)
-    const truckStops = [
-      // NT - Stuart Highway
-      { name: "Darwin Truck Stop", coords: [130.86, -12.45], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Adelaide River Roadhouse", coords: [131.13, -13.24], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Pine Creek Roadhouse", coords: [131.83, -13.82], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Katherine Roadhouse", coords: [132.27, -14.46], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Mataranka Roadhouse", coords: [133.07, -14.92], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Daly Waters Hi-Way Roadhouse", coords: [133.38, -16.25], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Elliott Roadhouse", coords: [133.54, -17.55], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Three Ways Roadhouse", coords: [134.25, -19.63], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Wycliffe Well Roadhouse", coords: [134.20, -20.80], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Barrow Creek Roadhouse", coords: [133.89, -21.53], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Ti Tree Roadhouse", coords: [133.70, -22.13], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Aileron Roadhouse", coords: [133.66, -22.64], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Alice Springs Truck Stop", coords: [133.87, -23.72], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Stuarts Well Roadhouse", coords: [133.90, -24.50], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Erldunda Roadhouse", coords: [133.20, -25.22], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      { name: "Kulgera Roadhouse", coords: [133.30, -25.84], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
-      // WA - Great Northern & Eyre
-      { name: "Broome Truck Stop", coords: [122.24, -17.96], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Sandfire Roadhouse", coords: [121.80, -19.77], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Pardoo Roadhouse", coords: [120.40, -20.10], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Auski Roadhouse", coords: [118.70, -22.40], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Newman Roadhouse", coords: [119.73, -23.36], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Meekatharra Roadhouse", coords: [118.50, -26.60], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Mount Magnet Roadhouse", coords: [117.85, -28.07], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Kalgoorlie Truck Stop", coords: [121.47, -30.75], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Norseman Roadhouse", coords: [121.78, -32.20], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Balladonia Roadhouse", coords: [123.87, -32.46], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Caiguna Roadhouse", coords: [125.49, -32.27], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Cocklebiddy Roadhouse", coords: [126.10, -32.04], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Madura Roadhouse", coords: [127.02, -31.90], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Mundrabilla Roadhouse", coords: [128.23, -31.82], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Eucla Roadhouse", coords: [128.88, -31.68], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      // SA / Nullarbor continuation
-      { name: "Border Village", coords: [129.00, -31.64], amenities: ["shower", "toilet", "fuel", "food"], state: "SA" },
-      { name: "Nullarbor Roadhouse", coords: [130.90, -31.43], amenities: ["shower", "toilet", "fuel", "food"], state: "SA" },
-      { name: "Yalata Roadhouse", coords: [131.80, -31.48], amenities: ["shower", "toilet", "fuel", "food"], state: "SA" },
-      { name: "Ceduna Truck Stop", coords: [133.68, -32.13], amenities: ["shower", "toilet", "fuel", "food"], state: "SA" },
-      // QLD
-      { name: "Toowoomba Range Stop", coords: [151.95, -27.56], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      { name: "Charleville Roadhouse", coords: [146.24, -26.40], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      { name: "Longreach Roadhouse", coords: [144.25, -23.44], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      // Northwest Coastal Highway (Perth to Karratha area)
-      { name: "Geraldton Truck Stop", coords: [114.61, -28.77], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Carnarvon Roadhouse", coords: [113.66, -24.88], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Minilya Roadhouse", coords: [114.00, -23.80], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Overlander Roadhouse", coords: [114.45, -26.40], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Nanutarra Roadhouse", coords: [115.50, -22.54], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Wooramel Roadhouse", coords: [114.25, -25.70], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Karratha Truck Stop", coords: [116.85, -20.74], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      { name: "Roebourne Roadhouse", coords: [117.15, -20.77], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
-      // Newell Highway
-      { name: "Tocumwal Truck Stop", coords: [145.57, -35.81], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
-      { name: "Narrandera Roadhouse", coords: [146.55, -34.75], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
-      { name: "West Wyalong Truck Stop", coords: [147.21, -33.92], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
-      { name: "Dubbo Truck Stop", coords: [148.60, -32.25], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
-      { name: "Gilgandra Roadhouse", coords: [148.66, -31.71], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
-      { name: "Coonabarabran Truck Stop", coords: [149.28, -31.27], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
-      { name: "Narrabri Truck Stop", coords: [149.78, -30.32], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
-      { name: "Moree Truck Stop", coords: [149.84, -29.46], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
-      { name: "Goondiwindi Roadhouse", coords: [150.31, -28.55], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      // Bruce Highway
-      { name: "Gympie Truck Stop", coords: [152.66, -26.19], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      { name: "Maryborough Roadhouse", coords: [152.70, -25.54], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      { name: "Childers Roadhouse", coords: [152.28, -25.24], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      { name: "Gin Gin Roadhouse", coords: [151.96, -24.99], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      { name: "Miriam Vale Roadhouse", coords: [151.56, -24.33], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      { name: "Rockhampton Truck Stop", coords: [150.51, -23.38], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      { name: "Mackay Truck Stop", coords: [149.19, -21.14], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      { name: "Townsville Truck Stop", coords: [146.82, -19.26], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
-      { name: "Cairns Truck Stop", coords: [145.77, -16.92], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" }
-    ];
+    const truckStops = [];
 
     let inspectionMarkers = [];
     let stopMarkers = [];
@@ -469,13 +361,7 @@
     let hookupMarkers = [];
     let userHookups = [];
 
-    const hookups = [
-      { name: "Darwin RTAA (Truck Central)", coords: [130.89, -12.45], state: "NT" },
-      { name: "Bunbury Road Train Assembly", coords: [115.65, -33.33], state: "WA" },
-      { name: "Kununurra RTAA", coords: [128.74, -15.77], state: "WA" },
-      { name: "Gatton RTAA", coords: [152.28, -27.55], state: "QLD" },
-      { name: "Carnarvon RTAA", coords: [113.70, -24.88], state: "WA" }
-    ];
+    const hookups = [];
 
     window.toggleAddHookup = function() {
       addHookupMode = !addHookupMode;
@@ -527,20 +413,7 @@
     let userTruckParks = [];
     let flashMarkers = [];
 
-    const truckParks = [
-      { name: "Partridge VC Rest Area", coords: [150.72, -34.18], state: "NSW" },
-      { name: "Hay Rest Area (Sturt/Cobb)", coords: [144.84, -34.51], state: "NSW" },
-      { name: "Eastern Creek Service Centre", coords: [150.86, -33.80], state: "NSW" },
-      { name: "Coolangatta Border", coords: [153.53, -28.17], state: "QLD" },
-      { name: "Toowoomba Bypass Rest", coords: [151.85, -27.52], state: "QLD" },
-      { name: "Barnawartha Rest Area", coords: [146.67, -36.10], state: "VIC" },
-      { name: "Tailem Bend Truck Park", coords: [139.45, -35.25], state: "SA" },
-      { name: "Port Wakefield Rest", coords: [138.15, -34.18], state: "SA" },
-      { name: "Katherine Truck Stop", coords: [132.26, -14.47], state: "NT" },
-      { name: "Karratha Truck Park", coords: [116.85, -20.74], state: "WA" },
-      { name: "Port Hedland Rest Area", coords: [118.58, -20.31], state: "WA" },
-      { name: "Border Village", coords: [129.00, -31.64], state: "SA" }
-    ];
+    const truckParks = [];
 
     window.toggleAddTruckPark = function() {
       addTruckParkMode = !addTruckParkMode;
