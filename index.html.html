@@ -1,0 +1,1335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Truckies Map — Built by Truckies for Truckies</title>
+  <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; height: 100vh; display: flex; flex-direction: column; background: #0f172a; color: #e2e8f0; }
+    header { background: #1e293b; padding: 12px 16px; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { font-size: 1.25rem; font-weight: 600; }
+    header .badge { background: #f59e0b; color: #000; font-size: 0.7rem; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+    #map { flex: 1; position: relative; }
+    .panel { position: absolute; top: 12px; left: 12px; z-index: 10; background: rgba(15,23,42,0.95); border: 1px solid #334155; border-radius: 12px; padding: 14px; width: 340px; max-width: calc(100vw - 24px); backdrop-filter: blur(8px); max-height: calc(100vh - 100px); overflow-y: auto; }
+    .panel h2 { font-size: 0.95rem; margin-bottom: 10px; color: #94a3b8; }
+    label { display: block; font-size: 0.8rem; margin: 8px 0 4px; color: #cbd5e1; }
+    select, input, button { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid #475569; background: #1e293b; color: #e2e8f0; font-size: 0.9rem; }
+    button { background: #f59e0b; color: #000; font-weight: 600; border: none; cursor: pointer; margin-top: 10px; }
+    button:hover { background: #d97706; }
+    button.secondary { background: #334155; color: #e2e8f0; }
+    button.secondary:hover { background: #475569; }
+    .legend { margin-top: 12px; font-size: 0.75rem; }
+    .legend span { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+    .status-hot { background: #ef4444; }
+    .status-cold { background: #22c55e; }
+    .status-unknown { background: #64748b; }
+    .info-bar { position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 10; background: rgba(15,23,42,0.95); border: 1px solid #334155; border-radius: 12px; padding: 10px 14px; font-size: 0.8rem; display: flex; gap: 16px; flex-wrap: wrap; }
+    .popup-content { font-size: 0.85rem; }
+    .popup-content button { margin-top: 6px; font-size: 0.8rem; padding: 4px 8px; }
+    .disclaimer { font-size: 0.65rem; color: #94a3b8; margin-top: 8px; line-height: 1.3; }
+    .layer-toggle { margin-top: 8px; }
+  
+/* Development UI refinement: responsive, collapsible planner */
+.panel { width: min(360px, calc(100vw - 24px)); max-height: calc(100dvh - 140px); scrollbar-width: thin; }
+.panel input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 18px; accent-color: #f59e0b; }
+.panel label:has(input[type="checkbox"]) { justify-content: flex-start; gap: 10px !important; }
+.panel button { min-height: 40px; }
+#plannerToggle { position: absolute; z-index: 12; top: 12px; left: 12px; width: auto; margin: 0; padding: 10px 14px; border-radius: 10px; box-shadow: 0 3px 12px #0005; }
+.panel { top: 62px; }
+.panel.is-collapsed { display: none; }
+@media (max-width: 640px) {
+ header { padding: 10px 12px; }
+ header h1 { font-size: 1rem; }
+ .panel { top: 58px; left: 8px; width: calc(100vw - 16px); max-width: none; max-height: min(65dvh, 620px); padding: 12px; }
+ #plannerToggle { top: 8px; left: 8px; }
+ .info-bar { bottom: 8px; left: 8px; right: 8px; padding: 8px 10px; }
+}
+    </style>
+</head>
+<body>
+  <header>
+    <h1>🚛 Truckies Atlas AU</h1>
+    <span class="badge">PROTOTYPE</span>
+  </header>
+
+  <div id="map"></div>
+
+      <button id="plannerToggle" type="button" aria-controls="plannerPanel" aria-expanded="true">Hide Planner</button>
+    <div class="panel" id="plannerPanel">
+    <h2>Route Planner</h2>
+    <label for="start">Start Location</label>
+    <input type="text" id="start" placeholder="e.g. Darwin, NT or Perth, WA" oninput="showSuggestions(this, 'startSuggestions')">
+    <div id="startSuggestions" style="background:#1e293b;border-radius:6px;max-height:120px;overflow:auto;display:none;position:absolute;z-index:10;width:calc(100% - 40px);"></div>
+    <button class="secondary" onclick="useMyLocationAsStart()" style="margin-top:6px;">Use My Location as Start</button>
+    <label for="end">End Location</label>
+    <input type="text" id="end" placeholder="e.g. Alice Springs, Woolworths Perth, or any shop/landmark" oninput="showSuggestions(this, 'endSuggestions')">
+    <div id="endSuggestions" style="background:#1e293b;border-radius:6px;max-height:120px;overflow:auto;display:none;position:absolute;z-index:10;width:calc(100% - 40px);"></div>
+    <div class="layer-toggle">
+      <button class="secondary" id="layerBtn" onclick="toggleLayer()">Switch to Satellite</button>
+    </div>
+
+    <h2 style="margin-top:16px;">Vehicle Profile</h2>
+    <label for="combo">Combination Type</label>
+    <select id="combo">
+      <option value="rigid">Rigid Truck</option>
+      <option value="semi">Semitrailer</option>
+      <option value="bdouble">B-double</option>
+      <option value="adouble">A-double</option>
+      <option value="btriple">B-triple</option>
+      <option value="abtriple">AB-triple</option>
+      <option value="atriple">A-triple</option>
+      <option value="roadtrain">Road Train</option>
+      <option value="pbs">PBS</option>
+    </select>
+    <label for="length">Overall Length (m)</label>
+    <input type="number" id="length" value="26" min="12" max="53.5" step="0.5">
+    <label for="jurisdiction">Jurisdiction Focus</label>
+    <select id="jurisdiction">
+      <option value="all">All (NHVR + WA + NT)</option>
+      <option value="nhvr">NHVR States</option>
+      <option value="wa">Main Roads WA</option>
+      <option value="nt">Northern Territory</option>
+    </select>
+    <div style="margin:12px 0;">
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+        <input type="checkbox" id="showBBQ" checked onchange="toggleMarkers()"> Show BBQ
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;">
+        <input type="checkbox" id="showRoadhouses" checked onchange="toggleMarkers()"> Show Roadhouses
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+        <input type="checkbox" id="showBypasses" checked onchange="toggleBypasses()"> Show HV Bypasses
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+        <input type="checkbox" id="showTruckParks" checked onchange="toggleTruckParks()"> Show Truck Parks
+      </label>
+    </div>
+    <button onclick="planRoute()">Plan Approved Route</button>
+    <button class="secondary" id="startNavBtn" onclick="startNavigation()" style="display:none;margin-top:6px;">Start Now</button>
+    <button class="secondary" id="addBtn" onclick="toggleAddMode('temp')">Add Temp BBQ</button>
+    <button class="secondary" id="addFixedBtn" onclick="toggleAddMode('fixed')">Add Fixed BBQ</button>
+    <button class="secondary" id="addFlashBtn" onclick="toggleAddFlash()">Add Flash for Cash</button>
+    <button class="secondary" id="addBypassBtn" onclick="toggleAddBypass()">Add Bypass</button>
+    <button class="secondary" id="addAmenityBtn" onclick="toggleAddAmenity()">Add Roadhouse</button>
+    <button class="secondary" id="addTruckParkBtn" onclick="toggleAddTruckPark()">Add Truck Park</button>
+    <button class="secondary" id="addHookupBtn" onclick="toggleAddHookup()">Add Hookup</button>
+    <button class="secondary" onclick="showMyLocation()">My Location</button>
+    <div style="margin-top:8px;font-size:12px;color:#94a3b8;">Controller mode: click any marker popup to Delete or Move</div>
+    <div class="legend">
+      <div><span style="background:#3b82f6"></span> Planned Route</div>
+      <div>🍖 BBQ (Hot/Cold)</div>
+      <div>⛽ Roadhouse</div>
+    </div>
+    <div id="directionsPanel" style="display:none;margin-top:12px;max-height:220px;overflow:auto;background:#1e293b;border-radius:8px;padding:10px;font-size:12px;"></div>
+    <div class="disclaimer">
+      Indicative only. Always confirm with the official NHVR National Network Map (maps.nhvr.gov.au) and state authorities. Route follows real roads via OSRM. Production version will pull live NHVR approved networks. Icon locations refined from official HVSS lists.
+    </div>
+  </div>
+
+  <div class="info-bar" id="infoBar">
+    Enter start & end locations, set vehicle profile, then plan route.
+  </div>
+  <div style="font-size:10px;color:#64748b;text-align:center;padding:8px 0;background:#0f172a;">
+    © 2026 Shane Beattie • Built by Truckies for Truckies
+  </div>
+
+  <script>
+    
+      // Planner visibility: map remains accessible on small screens.
+      const plannerToggle = document.getElementById('plannerToggle');
+      const plannerPanel = document.getElementById('plannerPanel');
+      plannerToggle.addEventListener('click', () => {
+        const collapsed = plannerPanel.classList.toggle('is-collapsed');
+        plannerToggle.textContent = collapsed ? 'Show Planner' : 'Hide Planner';
+        plannerToggle.setAttribute('aria-expanded', String(!collapsed));
+        if (typeof map !== 'undefined') setTimeout(() => map.resize(), 0);
+      });
+      let isSatellite = false;
+    let isCreator = true; // set to false for regular users
+    function makeDraggable(marker) {
+      if (isCreator) marker.setDraggable(true);
+      return marker;
+    }
+    const streetStyle = {
+      version: 8,
+      sources: {
+        esri: {
+          type: 'raster',
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],
+          tileSize: 256,
+          attribution: 'Tiles © Esri'
+        }
+      },
+      layers: [{ id: 'esri', type: 'raster', source: 'esri', maxzoom: 19 }]
+    };
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: streetStyle,
+      center: [133.5, -25.5],
+      zoom: 4.2,
+      maxZoom: 22,
+      interactive: true
+    });
+
+    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+    // NHVR / state Heavy Vehicle Safety Stations & inspection points (refined highway coords)
+    const inspectionStations = [
+      // NSW - Official NHVR HVSS
+      { id: 1, name: "Mt Boyce HVSS", coords: [150.2745, -33.6172], status: "cold", state: "NSW" },
+      { id: 2, name: "Mt White HVSS (M1)", coords: [151.1948, -33.4519], status: "cold", state: "NSW" },
+      { id: 3, name: "Marulan HVSS (Hume)", coords: [150.0147, -34.7051], status: "hot", state: "NSW" },
+      { id: 4, name: "Twelve Mile Creek HVSS", coords: [151.8675, -32.6402], status: "cold", state: "NSW" },
+      { id: 5, name: "Chinderah HVSS", coords: [153.5402, -28.2601], status: "cold", state: "NSW" },
+      { id: 6, name: "Pine Creek HVSS (Pacific)", coords: [152.9908, -30.4167], status: "cold", state: "NSW" },
+      { id: 7, name: "Halfway Creek HVSS", coords: [153.0942, -29.9351], status: "unknown", state: "NSW" },
+      { id: 8, name: "Bell HVSS", coords: [150.2853, -33.5108], status: "cold", state: "NSW" },
+      { id: 9, name: "Kankool HVSS", coords: [150.7679, -31.6982], status: "cold", state: "NSW" },
+      { id: 10, name: "Ballimore HVSS", coords: [148.9498, -32.1201], status: "cold", state: "NSW" },
+      { id: 11, name: "Daroobalgie HVSS (Newell)", coords: [148.0102, -33.3501], status: "hot", state: "NSW" },
+      { id: 12, name: "Pheasants Nest", coords: [150.6361, -34.2832], status: "cold", state: "NSW" },
+      { id: 13, name: "Hexham", coords: [151.6803, -32.8301], status: "cold", state: "NSW" },
+      // QLD
+      { id: 14, name: "Coolangatta Border Check", coords: [153.5331, -28.1678], status: "cold", state: "QLD" },
+      { id: 15, name: "Toowoomba HV Check", coords: [151.9502, -27.5601], status: "hot", state: "QLD" },
+      { id: 16, name: "Goondiwindi Border", coords: [150.3101, -28.5502], status: "cold", state: "QLD" },
+      { id: 17, name: "Roma HV Station", coords: [148.7901, -26.5702], status: "cold", state: "QLD" },
+      { id: 18, name: "Brisbane HV Inspection", coords: [153.0301, -27.4702], status: "cold", state: "QLD" },
+      // VIC
+      { id: 19, name: "Barnawartha HVSS", coords: [146.6701, -36.1002], status: "hot", state: "VIC" },
+      { id: 20, name: "Calder Park", coords: [144.7501, -37.6802], status: "cold", state: "VIC" },
+      { id: 21, name: "Little River", coords: [144.5001, -37.9802], status: "cold", state: "VIC" },
+      { id: 22, name: "Euroa HV Check", coords: [145.5701, -36.7502], status: "cold", state: "VIC" },
+      { id: 23, name: "Benalla HV Check", coords: [145.9801, -36.5502], status: "cold", state: "VIC" },
+      // SA
+      { id: 24, name: "Yamba (Sturt Hwy)", coords: [140.9001, -34.2002], status: "hot", state: "SA" },
+      { id: 25, name: "Tailem Bend", coords: [139.4501, -35.2502], status: "cold", state: "SA" },
+      { id: 26, name: "Port Wakefield", coords: [138.1501, -34.1802], status: "cold", state: "SA" },
+      { id: 27, name: "Adelaide (Gepps Cross)", coords: [138.6201, -34.8402], status: "cold", state: "SA" },
+      { id: 28, name: "Border Village (Nullarbor)", coords: [129.0001, -31.6402], status: "cold", state: "SA" },
+      // NT & WA
+      { id: 29, name: "Darwin Heavy Vehicle Inspection", coords: [130.8401, -12.4602], status: "cold", state: "NT" },
+      { id: 30, name: "Katherine Weighbridge", coords: [132.2601, -14.4702], status: "hot", state: "NT" },
+      { id: 31, name: "Tennant Creek Inspection", coords: [134.2301, -19.6502], status: "cold", state: "NT" },
+      { id: 32, name: "Alice Springs HV Station", coords: [133.8801, -23.7002], status: "unknown", state: "NT" },
+      { id: 33, name: "Port Hedland RAV Check", coords: [118.5801, -20.3102], status: "cold", state: "WA" },
+      { id: 34, name: "Muchea (Great Northern)", coords: [115.975, -31.580], status: "cold", state: "WA" },
+      { id: 35, name: "Norseman (Eyre Hwy)", coords: [121.780, -32.200], status: "cold", state: "WA" }
+    ];
+
+    // Roadhouses & truck stops on main routes (expanded)
+    const truckStops = [
+      // NT - Stuart Highway
+      { name: "Darwin Truck Stop", coords: [130.86, -12.45], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Adelaide River Roadhouse", coords: [131.13, -13.24], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Pine Creek Roadhouse", coords: [131.83, -13.82], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Katherine Roadhouse", coords: [132.27, -14.46], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Mataranka Roadhouse", coords: [133.07, -14.92], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Daly Waters Hi-Way Roadhouse", coords: [133.38, -16.25], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Elliott Roadhouse", coords: [133.54, -17.55], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Three Ways Roadhouse", coords: [134.25, -19.63], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Wycliffe Well Roadhouse", coords: [134.20, -20.80], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Barrow Creek Roadhouse", coords: [133.89, -21.53], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Ti Tree Roadhouse", coords: [133.70, -22.13], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Aileron Roadhouse", coords: [133.66, -22.64], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Alice Springs Truck Stop", coords: [133.87, -23.72], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Stuarts Well Roadhouse", coords: [133.90, -24.50], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Erldunda Roadhouse", coords: [133.20, -25.22], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      { name: "Kulgera Roadhouse", coords: [133.30, -25.84], amenities: ["shower", "toilet", "fuel", "food"], state: "NT" },
+      // WA - Great Northern & Eyre
+      { name: "Broome Truck Stop", coords: [122.24, -17.96], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Sandfire Roadhouse", coords: [121.80, -19.77], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Pardoo Roadhouse", coords: [120.40, -20.10], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Auski Roadhouse", coords: [118.70, -22.40], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Newman Roadhouse", coords: [119.73, -23.36], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Meekatharra Roadhouse", coords: [118.50, -26.60], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Mount Magnet Roadhouse", coords: [117.85, -28.07], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Kalgoorlie Truck Stop", coords: [121.47, -30.75], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Norseman Roadhouse", coords: [121.78, -32.20], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Balladonia Roadhouse", coords: [123.87, -32.46], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Caiguna Roadhouse", coords: [125.49, -32.27], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Cocklebiddy Roadhouse", coords: [126.10, -32.04], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Madura Roadhouse", coords: [127.02, -31.90], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Mundrabilla Roadhouse", coords: [128.23, -31.82], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Eucla Roadhouse", coords: [128.88, -31.68], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      // SA / Nullarbor continuation
+      { name: "Border Village", coords: [129.00, -31.64], amenities: ["shower", "toilet", "fuel", "food"], state: "SA" },
+      { name: "Nullarbor Roadhouse", coords: [130.90, -31.43], amenities: ["shower", "toilet", "fuel", "food"], state: "SA" },
+      { name: "Yalata Roadhouse", coords: [131.80, -31.48], amenities: ["shower", "toilet", "fuel", "food"], state: "SA" },
+      { name: "Ceduna Truck Stop", coords: [133.68, -32.13], amenities: ["shower", "toilet", "fuel", "food"], state: "SA" },
+      // QLD
+      { name: "Toowoomba Range Stop", coords: [151.95, -27.56], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      { name: "Charleville Roadhouse", coords: [146.24, -26.40], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      { name: "Longreach Roadhouse", coords: [144.25, -23.44], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      // Northwest Coastal Highway (Perth to Karratha area)
+      { name: "Geraldton Truck Stop", coords: [114.61, -28.77], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Carnarvon Roadhouse", coords: [113.66, -24.88], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Minilya Roadhouse", coords: [114.00, -23.80], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Overlander Roadhouse", coords: [114.45, -26.40], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Nanutarra Roadhouse", coords: [115.50, -22.54], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Wooramel Roadhouse", coords: [114.25, -25.70], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Karratha Truck Stop", coords: [116.85, -20.74], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      { name: "Roebourne Roadhouse", coords: [117.15, -20.77], amenities: ["shower", "toilet", "fuel", "food"], state: "WA" },
+      // Newell Highway
+      { name: "Tocumwal Truck Stop", coords: [145.57, -35.81], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
+      { name: "Narrandera Roadhouse", coords: [146.55, -34.75], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
+      { name: "West Wyalong Truck Stop", coords: [147.21, -33.92], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
+      { name: "Dubbo Truck Stop", coords: [148.60, -32.25], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
+      { name: "Gilgandra Roadhouse", coords: [148.66, -31.71], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
+      { name: "Coonabarabran Truck Stop", coords: [149.28, -31.27], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
+      { name: "Narrabri Truck Stop", coords: [149.78, -30.32], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
+      { name: "Moree Truck Stop", coords: [149.84, -29.46], amenities: ["shower", "toilet", "fuel", "food"], state: "NSW" },
+      { name: "Goondiwindi Roadhouse", coords: [150.31, -28.55], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      // Bruce Highway
+      { name: "Gympie Truck Stop", coords: [152.66, -26.19], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      { name: "Maryborough Roadhouse", coords: [152.70, -25.54], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      { name: "Childers Roadhouse", coords: [152.28, -25.24], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      { name: "Gin Gin Roadhouse", coords: [151.96, -24.99], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      { name: "Miriam Vale Roadhouse", coords: [151.56, -24.33], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      { name: "Rockhampton Truck Stop", coords: [150.51, -23.38], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      { name: "Mackay Truck Stop", coords: [149.19, -21.14], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      { name: "Townsville Truck Stop", coords: [146.82, -19.26], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" },
+      { name: "Cairns Truck Stop", coords: [145.77, -16.92], amenities: ["shower", "toilet", "fuel", "food"], state: "QLD" }
+    ];
+
+    let inspectionMarkers = [];
+    let stopMarkers = [];
+    let userMarkers = [];
+    let addMode = false;
+    let addBypassMode = false;
+    let addAmenityMode = false;
+    let addFlashMode = false;
+    let addTruckParkMode = false;
+    let addHookupMode = false;
+    let userBypasses = [];
+    let userAmenities = [];
+
+    window.toggleAddAmenity = function() {
+      addAmenityMode = !addAmenityMode;
+      addMode = false;
+      addBypassMode = false;
+      const btn = document.getElementById('addAmenityBtn');
+      if (addAmenityMode) {
+        btn.textContent = 'Click Map to Add Roadhouse (Cancel)';
+        btn.style.background = '#ef4444';
+        document.getElementById('infoBar').textContent = 'Add Shower/Toilet mode ON — click the map to drop a marker.';
+      } else {
+        btn.textContent = 'Add Shower/Toilet';
+        btn.style.background = '';
+        document.getElementById('infoBar').textContent = 'Add Shower/Toilet mode off.';
+      }
+    };
+
+    window.toggleAddBypass = function() {
+      addBypassMode = !addBypassMode;
+      addMode = false;
+      const btn = document.getElementById('addBypassBtn');
+      if (addBypassMode) {
+        btn.textContent = 'Click Map to Add Bypass (Cancel)';
+        btn.style.background = '#ef4444';
+        document.getElementById('infoBar').textContent = 'Add Bypass mode ON — click the map to drop a bypass marker.';
+      } else {
+        btn.textContent = 'Add Bypass';
+        btn.style.background = '';
+        document.getElementById('infoBar').textContent = 'Add Bypass mode off.';
+      }
+    };
+
+    map.on('click', (e) => {
+      if (addHookupMode) {
+        const name = prompt('Name this hookup / road train assembly area:', 'Hookup');
+        if (!name) return;
+        const coords = [e.lngLat.lng, e.lngLat.lat];
+        const el = document.createElement('div');
+        el.style.fontSize = '22px';
+        el.style.cursor = 'pointer';
+        el.textContent = '🔗';
+        const id = Date.now();
+        const marker = new maplibregl.Marker({ element: el, draggable: true })
+          .setLngLat(coords)
+          .setPopup(new maplibregl.Popup().setHTML(`
+            <div class="popup-content">
+              <strong>${name}</strong><br>
+              User-added Hookup<br>
+              <button data-action="deleteuser" data-id="${id}" data-type="hookup">Delete</button>
+            </div>
+          `))
+          .addTo(map);
+        marker._userId = id;
+        userHookups.push(marker);
+        document.getElementById('infoBar').textContent = `Added hookup: ${name}`;
+        return;
+      }
+      if (addTruckParkMode) {
+        const name = prompt('Name this truck park:', 'User Truck Park');
+        if (!name) return;
+        const coords = [e.lngLat.lng, e.lngLat.lat];
+        const el = document.createElement('div');
+        el.style.fontSize = '22px';
+        el.style.cursor = 'pointer';
+        el.textContent = '🚛';
+        const id = Date.now();
+        const marker = new maplibregl.Marker({ element: el, draggable: true })
+          .setLngLat(coords)
+          .setPopup(new maplibregl.Popup().setHTML(`
+            <div class="popup-content">
+              <strong>${name}</strong><br>
+              User-added Truck Park<br>
+              <button data-action="deleteuser" data-id="${id}" data-type="truck">Delete</button>
+            </div>
+          `))
+          .addTo(map);
+        marker._userId = id;
+        userTruckParks.push(marker);
+        document.getElementById('infoBar').textContent = `Added truck park: ${name}`;
+        return;
+      }
+      if (addFlashMode) {
+        const name = prompt('Location for Flash for Cash:', 'Flash for Cash');
+        if (!name) return;
+        const id = Date.now();
+        const coords = [e.lngLat.lng, e.lngLat.lat];
+        const el = document.createElement('div');
+        el.style.fontSize = '24px';
+        el.style.cursor = 'pointer';
+        el.textContent = '📷';
+        const marker = new maplibregl.Marker({ element: el, draggable: true })
+          .setLngLat(coords)
+          .setPopup(new maplibregl.Popup().setHTML(`
+            <div class="popup-content">
+              <strong>${name}</strong><br>
+              Flash for Cash (temp)<br>
+              <button onclick="deleteFlash(${id})">Delete</button>
+            </div>
+          `))
+          .addTo(map);
+        marker._userId = id;
+        flashMarkers.push(marker);
+        document.getElementById('infoBar').textContent = `Added Flash for Cash: ${name}`;
+        return;
+      }
+      if (addAmenityMode) {
+        const name = prompt('Name this shower/toilet stop:', 'User Shower/Toilet');
+        if (!name) return;
+        const amenities = prompt('Amenities (e.g. shower, toilet, both):', 'shower, toilet') || 'shower, toilet';
+        const coords = [e.lngLat.lng, e.lngLat.lat];
+        const el = document.createElement('div');
+        el.style.fontSize = '22px';
+        el.style.cursor = 'pointer';
+        el.textContent = '⛽';
+        const id = Date.now();
+        const marker = new maplibregl.Marker({ element: el, draggable: true })
+          .setLngLat(coords)
+          .setPopup(new maplibregl.Popup().setHTML(`
+            <div class="popup-content">
+              <strong>${name}</strong><br>
+              Amenities: ${amenities}<br>
+              <button data-action="deleteuser" data-id="${id}" data-type="amenity">Delete</button>
+            </div>
+          `))
+          .addTo(map);
+        marker._userId = id;
+        userAmenities.push(marker);
+        document.getElementById('infoBar').textContent = `Added shower/toilet: ${name}`;
+        return;
+      }
+      if (addBypassMode) {
+        const name = prompt('Name this bypass:', 'User Bypass');
+        if (!name) return;
+        const note = prompt('Note (optional):', '') || '';
+        const coords = [e.lngLat.lng, e.lngLat.lat];
+        const el = document.createElement('div');
+        el.style.fontSize = '20px';
+        el.style.cursor = 'pointer';
+        el.textContent = '🛣️';
+        const id = Date.now();
+        const marker = new maplibregl.Marker({ element: el, draggable: true })
+          .setLngLat(coords)
+          .setPopup(new maplibregl.Popup().setHTML(`
+            <div class="popup-content">
+              <strong>${name}</strong><br>
+              ${note || 'User-added bypass'}<br>
+              <button data-action="deleteuser" data-id="${id}" data-type="bypass">Delete</button>
+            </div>
+          `))
+          .addTo(map);
+        marker._userId = id;
+        userBypasses.push(marker);
+        document.getElementById('infoBar').textContent = `Added bypass: ${name}`;
+        return;
+      }
+      if (!addMode) return;
+      // existing BBQ report logic continues below
+    });
+
+    let hookupMarkers = [];
+    let userHookups = [];
+
+    const hookups = [
+      { name: "Darwin RTAA (Truck Central)", coords: [130.89, -12.45], state: "NT" },
+      { name: "Bunbury Road Train Assembly", coords: [115.65, -33.33], state: "WA" },
+      { name: "Kununurra RTAA", coords: [128.74, -15.77], state: "WA" },
+      { name: "Gatton RTAA", coords: [152.28, -27.55], state: "QLD" },
+      { name: "Carnarvon RTAA", coords: [113.70, -24.88], state: "WA" }
+    ];
+
+    window.toggleAddHookup = function() {
+      addHookupMode = !addHookupMode;
+      addMode = false;
+      addBypassMode = false;
+      addAmenityMode = false;
+      addFlashMode = false;
+      addTruckParkMode = false;
+      const btn = document.getElementById('addHookupBtn');
+      if (addHookupMode) {
+        btn.textContent = 'Click Map to Add Hookup (Cancel)';
+        btn.style.background = '#ef4444';
+        document.getElementById('infoBar').textContent = 'Add Hookup mode ON — click the map to drop a road train assembly area.';
+      } else {
+        btn.textContent = 'Add Hookup';
+        btn.style.background = '';
+        document.getElementById('infoBar').textContent = 'Add Hookup mode off.';
+      }
+    };
+
+    function addHookups() {
+      hookupMarkers.forEach(m => m.remove());
+      hookupMarkers = [];
+      userHookups.forEach(m => m.addTo(map));
+      hookups.forEach(h => {
+        const el = document.createElement('div');
+        el.style.fontSize = '22px';
+        el.style.cursor = 'pointer';
+        el.textContent = '🔗';
+        const marker = new maplibregl.Marker({ element: el, draggable: true })
+          .setLngLat(h.coords)
+          .setPopup(new maplibregl.Popup().setHTML(`
+            <div class="popup-content">
+              <strong>${h.name}</strong><br>
+              ${h.state} • Hookup / Road Train Assembly<br>
+              <button data-action="directions" data-id="${h.coords[0]},${h.coords[1]}">Directions</button>
+              <button data-action="deletehookup" data-id="${h.name}">Delete</button>
+            </div>
+          `))
+          .addTo(map);
+        marker.on('dragend', () => {
+          const lngLat = marker.getLngLat();
+          h.coords = [lngLat.lng, lngLat.lat];
+        });
+        hookupMarkers.push(marker);
+      });
+    }
+    let truckParkMarkers = [];
+    let userTruckParks = [];
+    let flashMarkers = [];
+
+    const truckParks = [
+      { name: "Partridge VC Rest Area", coords: [150.72, -34.18], state: "NSW" },
+      { name: "Hay Rest Area (Sturt/Cobb)", coords: [144.84, -34.51], state: "NSW" },
+      { name: "Eastern Creek Service Centre", coords: [150.86, -33.80], state: "NSW" },
+      { name: "Coolangatta Border", coords: [153.53, -28.17], state: "QLD" },
+      { name: "Toowoomba Bypass Rest", coords: [151.85, -27.52], state: "QLD" },
+      { name: "Barnawartha Rest Area", coords: [146.67, -36.10], state: "VIC" },
+      { name: "Tailem Bend Truck Park", coords: [139.45, -35.25], state: "SA" },
+      { name: "Port Wakefield Rest", coords: [138.15, -34.18], state: "SA" },
+      { name: "Katherine Truck Stop", coords: [132.26, -14.47], state: "NT" },
+      { name: "Karratha Truck Park", coords: [116.85, -20.74], state: "WA" },
+      { name: "Port Hedland Rest Area", coords: [118.58, -20.31], state: "WA" },
+      { name: "Border Village", coords: [129.00, -31.64], state: "SA" }
+    ];
+
+    window.toggleAddTruckPark = function() {
+      addTruckParkMode = !addTruckParkMode;
+      addMode = false;
+      addBypassMode = false;
+      addAmenityMode = false;
+      addFlashMode = false;
+      const btn = document.getElementById('addTruckParkBtn');
+      if (addTruckParkMode) {
+        btn.textContent = 'Click Map to Add Truck Park (Cancel)';
+        btn.style.background = '#ef4444';
+        document.getElementById('infoBar').textContent = 'Add Truck Park mode ON — click the map to drop a 🚛 marker.';
+      } else {
+        btn.textContent = 'Add Truck Park';
+        btn.style.background = '';
+        document.getElementById('infoBar').textContent = 'Add Truck Park mode off.';
+      }
+    };
+
+    function addTruckParks() {
+      truckParkMarkers.forEach(m => m.remove());
+      truckParkMarkers = [];
+      const show = document.getElementById('showTruckParks') && document.getElementById('showTruckParks').checked;
+      userTruckParks.forEach(m => {
+        if (show) m.addTo(map); else m.remove();
+      });
+      if (!show) return;
+      truckParks.forEach(tp => {
+        const el = document.createElement('div');
+        el.style.fontSize = '22px';
+        el.style.cursor = 'pointer';
+        el.textContent = '🚛';
+        const marker = new maplibregl.Marker({ element: el, draggable: true })
+          .setLngLat(tp.coords)
+          .setPopup(new maplibregl.Popup().setHTML(`
+            <div class="popup-content">
+              <strong>${tp.name}</strong><br>
+              ${tp.state} • Truck Park<br>
+              <button data-action="directions" data-id="${tp.coords[0]},${tp.coords[1]}">Directions</button>
+              <button data-action="deletetruck" data-id="${tp.name}">Delete</button>
+            </div>
+          `))
+          .addTo(map);
+        marker.on('dragend', () => {
+          const lngLat = marker.getLngLat();
+          tp.coords = [lngLat.lng, lngLat.lat];
+        });
+        truckParkMarkers.push(marker);
+      });
+    }
+
+    window.toggleTruckParks = function() {
+      addTruckParks();
+    };
+
+    window.toggleAddFlash = function() {
+      addFlashMode = !addFlashMode;
+      addMode = false;
+      addBypassMode = false;
+      addAmenityMode = false;
+      const btn = document.getElementById('addFlashBtn');
+      if (addFlashMode) {
+        btn.textContent = 'Click Map to Add Flash for Cash (Cancel)';
+        btn.style.background = '#ef4444';
+        document.getElementById('infoBar').textContent = 'Flash for Cash mode ON — click the map to drop a camera marker (temp only).';
+      } else {
+        btn.textContent = 'Add Flash for Cash';
+        btn.style.background = '';
+        document.getElementById('infoBar').textContent = 'Flash for Cash mode off.';
+      }
+    };
+
+    window.deleteFlash = function(id) {
+      const idx = flashMarkers.findIndex(m => m._userId === id);
+      if (idx >= 0) {
+        flashMarkers[idx].remove();
+        flashMarkers.splice(idx, 1);
+        document.getElementById('infoBar').textContent = 'Flash for Cash deleted';
+      }
+    };
+
+    let userLocationMarker = null;
+
+    window.useMyLocationAsStart = function() {
+      if (!navigator.geolocation) {
+        document.getElementById('infoBar').textContent = 'Geolocation not supported.';
+        return;
+      }
+      document.getElementById('infoBar').textContent = 'Getting your location for start...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          document.getElementById('start').value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+          document.getElementById('infoBar').textContent = 'Start set to your current location. Enter any landmark, shop or address as the destination.';
+          // Also show the marker
+          showMyLocation();
+        },
+        (err) => {
+          document.getElementById('infoBar').textContent = 'Could not get location: ' + err.message;
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    };
+
+    window.showMyLocation = function() {
+      if (!navigator.geolocation) {
+        document.getElementById('infoBar').textContent = 'Geolocation not supported by this browser.';
+        return;
+      }
+      document.getElementById('infoBar').textContent = 'Getting your location...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = [pos.coords.longitude, pos.coords.latitude];
+          map.flyTo({ center: coords, zoom: 14 });
+          if (userLocationMarker) userLocationMarker.remove();
+          const el = document.createElement('div');
+          el.style.width = '16px';
+          el.style.height = '16px';
+          el.style.borderRadius = '50%';
+          el.style.background = '#3b82f6';
+          el.style.border = '3px solid white';
+          el.style.boxShadow = '0 0 0 2px #3b82f6';
+          userLocationMarker = new maplibregl.Marker(el)
+            .setLngLat(coords)
+            .setPopup(new maplibregl.Popup().setHTML('<div class="popup-content"><strong>You are here</strong></div>'))
+            .addTo(map);
+          document.getElementById('infoBar').textContent = `Location found (±${Math.round(pos.coords.accuracy)}m)`;
+        },
+        (err) => {
+          document.getElementById('infoBar').textContent = 'Location error: ' + err.message;
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    };
+
+    window.toggleAddMode = function(type) {
+      bbqAddType = type || 'temp';
+      addMode = !addMode;
+      addBypassMode = false;
+      addAmenityMode = false;
+      const btn = document.getElementById(type === 'fixed' ? 'addFixedBtn' : 'addBtn');
+      if (addMode) {
+        btn.textContent = type === 'fixed' ? 'Click Map to Add Fixed BBQ (Cancel)' : 'Click Map to Add Temp BBQ (Cancel)';
+        btn.style.background = '#ef4444';
+        document.getElementById('infoBar').textContent = (type === 'fixed' ? 'Fixed' : 'Temp') + ' BBQ mode ON — click the map to place.';
+      } else {
+        document.getElementById('addBtn').textContent = 'Add Temp BBQ';
+        document.getElementById('addFixedBtn').textContent = 'Add Fixed BBQ';
+        document.getElementById('addBtn').style.background = '';
+        document.getElementById('addFixedBtn').style.background = '';
+        document.getElementById('infoBar').textContent = 'BBQ add mode off.';
+      }
+    };
+
+    map.on('click', (e) => {
+      if (!addMode) return;
+      const status = confirm('Is the BBQ HOT? (OK = Hot, Cancel = Cold)') ? 'hot' : 'cold';
+      const name = prompt('Name / location for this BBQ:', bbqAddType === 'fixed' ? 'Fixed BBQ' : 'Temp BBQ');
+      if (!name) return;
+      const coords = [e.lngLat.lng, e.lngLat.lat];
+      const id = Date.now();
+      const el = document.createElement('div');
+      el.style.fontSize = '28px';
+      el.style.lineHeight = '1';
+      el.style.cursor = 'pointer';
+      el.style.textAlign = 'center';
+      el.style.width = '32px';
+      el.style.height = '32px';
+      el.textContent = '🍖';
+      el.addEventListener('mousedown', (ev) => ev.stopPropagation());
+      el.addEventListener('click', (ev) => ev.stopPropagation());
+      const marker = new maplibregl.Marker({ element: el, anchor: 'bottom', draggable: true })
+        .setLngLat(coords)
+        .setPopup(new maplibregl.Popup().setHTML(`
+          <div class="popup-content">
+            <strong>${name}</strong><br>
+            ${bbqAddType === 'fixed' ? 'Fixed' : 'Temp'} BBQ: <b id="bbq-status-${id}">${status.toUpperCase()}</b><br>
+            <button onclick="toggleUserBBQ(${id})">Toggle Hot/Cold</button>
+            <button onclick="deleteMarker(${id})">Delete</button>
+            <small>Drag marker to move</small>
+          </div>
+        `))
+        .addTo(map);
+      marker._userId = id;
+      marker._isTemp = bbqAddType === 'temp';
+      marker._status = status;
+      userMarkers.push(marker);
+      document.getElementById('infoBar').textContent = `Added ${bbqAddType} BBQ: ${name}`;
+    });
+
+    window.toggleUserBBQ = function(id) {
+      const marker = userMarkers.find(m => m._userId === id);
+      if (!marker) return;
+      marker._status = marker._status === 'hot' ? 'cold' : 'hot';
+      const el = document.getElementById('bbq-status-' + id);
+      if (el) el.textContent = marker._status.toUpperCase();
+      document.getElementById('infoBar').textContent = `BBQ set to ${marker._status.toUpperCase()}`;
+    };
+
+    window.deleteMarker = function(id) {
+      const idx = userMarkers.findIndex(m => m._userId === id);
+      if (idx >= 0) {
+        userMarkers[idx].remove();
+        userMarkers.splice(idx, 1);
+        document.getElementById('infoBar').textContent = 'BBQ deleted';
+      }
+    };
+
+    // Major heavy vehicle bypasses (from OSM / known routes)
+    const hvBypasses = [
+      { name: "Coffs Harbour Bypass (Pacific Hwy)", coords: [[153.12, -30.30], [153.10, -30.28], [153.08, -30.25]], note: "New bypass — most DG allowed except Class 1 / 2.1" },
+      { name: "Toowoomba Bypass (Warrego Hwy)", coords: [[151.90, -27.55], [151.85, -27.50], [151.80, -27.48]], note: "Toowoomba Bypass — preferred HV route" },
+      { name: "Ballarat Bypass (Western Hwy)", coords: [[143.85, -37.56], [143.80, -37.55]], note: "Western Highway bypass" },
+      { name: "Bendigo Bypass (Calder Hwy)", coords: [[144.28, -36.76], [144.25, -36.74]], note: "Calder Highway bypass" },
+      { name: "Shepparton Bypass (Goulburn Valley Hwy)", coords: [[145.40, -36.38], [145.38, -36.36]], note: "Goulburn Valley Highway bypass" },
+      { name: "Albury Bypass (Hume Hwy)", coords: [[146.92, -36.08], [146.90, -36.06]], note: "Hume Highway bypass of Albury" }
+    ];
+
+    let bypassMarkers = [];
+
+    function addBypasses() {
+      bypassMarkers.forEach(m => m.remove());
+      bypassMarkers = [];
+      const show = document.getElementById('showBypasses') && document.getElementById('showBypasses').checked;
+      userBypasses.forEach(m => {
+        if (show) m.addTo(map); else m.remove();
+      });
+      if (!show) return;
+      hvBypasses.forEach(bp => {
+        const el = document.createElement('div');
+        el.style.fontSize = '20px';
+        el.style.cursor = 'pointer';
+        el.textContent = '🛣️';
+        const marker = new maplibregl.Marker({ element: el, draggable: true })
+          .setLngLat(bp.coords[0])
+          .setPopup(new maplibregl.Popup().setHTML(`
+            <div class="popup-content">
+              <strong>${bp.name}</strong><br>
+              ${bp.note}<br>
+              <button data-action="directions" data-id="${bp.coords[0][0]},${bp.coords[0][1]}">Directions</button>
+              <button data-action="deletebypass" data-id="${bp.name}">Delete</button>
+            </div>
+          `))
+          .addTo(map);
+        bypassMarkers.push(marker);
+      });
+    }
+
+    window.toggleBypasses = function() {
+      addBypasses();
+    };
+
+    window.toggleMarkers = function() {
+      const showBBQ = document.getElementById('showBBQ').checked;
+      const showStops = document.getElementById('showRoadhouses').checked;
+      inspectionMarkers.forEach(m => {
+        if (showBBQ) m.addTo(map); else m.remove();
+      });
+      stopMarkers.forEach(m => {
+        if (showStops) m.addTo(map); else m.remove();
+      });
+      userAmenities.forEach(m => {
+        if (showStops) m.addTo(map); else m.remove();
+      });
+      userMarkers.forEach(m => {
+        if (showBBQ) m.addTo(map); else m.remove();
+      });
+    };
+
+    function addMarkers() {
+      inspectionMarkers.forEach(m => m.remove());
+      stopMarkers.forEach(m => m.remove());
+      inspectionMarkers = [];
+      stopMarkers = [];
+
+      inspectionStations.forEach(st => {
+        const el = document.createElement('div');
+        el.style.fontSize = '28px';
+        el.style.lineHeight = '1';
+        el.style.cursor = 'pointer';
+        el.style.textAlign = 'center';
+        el.style.width = '32px';
+        el.style.height = '32px';
+        el.textContent = '🍖';
+        el.title = st.status.toUpperCase();
+
+        const popup = new maplibregl.Popup().setHTML(`
+            <div class="popup-content">
+              <strong>${st.name}</strong><br>
+              ${st.state} • BBQ: <b>${st.status.toUpperCase()}</b><br>
+              <button data-action="directions" data-id="${st.coords[0]},${st.coords[1]}">Directions</button>
+              <button data-action="toggle" data-id="${st.id}">Toggle Hot/Cold</button>
+              <button data-action="delete" data-id="${st.id}">Delete</button>
+              <small>Drag to move</small>
+            </div>
+          `);
+        const marker = new maplibregl.Marker({ element: el, anchor: 'bottom', draggable: true })
+          .setLngLat(st.coords)
+          .setPopup(popup)
+          .addTo(map);
+        marker.on('dragend', () => {
+          const lngLat = marker.getLngLat();
+          st.coords = [lngLat.lng, lngLat.lat];
+        });
+        marker._stationId = st.id;
+        inspectionMarkers.push(marker);
+      });
+
+      truckStops.forEach(stop => {
+        const el = document.createElement('div');
+        el.style.fontSize = '20px';
+        el.style.cursor = 'pointer';
+        el.textContent = '⛽';
+
+        const popup = new maplibregl.Popup().setHTML(`
+            <div class="popup-content">
+              <strong>${stop.name}</strong><br>
+              Amenities: ${stop.amenities.join(', ')}<br>
+              <button data-action="directions" data-id="${stop.coords[0]},${stop.coords[1]}">Directions</button>
+              <button data-action="deletestop" data-id="${stop.name}">Delete</button>
+              <small>Drag to move</small>
+            </div>
+          `);
+        const marker = new maplibregl.Marker({ element: el, draggable: true })
+          .setLngLat(stop.coords)
+          .setPopup(popup)
+          .addTo(map);
+        marker.on('dragend', () => {
+          const lngLat = marker.getLngLat();
+          stop.coords = [lngLat.lng, lngLat.lat];
+        });
+        stopMarkers.push(marker);
+      });
+    }
+
+    // Global handler for popup buttons
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const id = btn.dataset.id;
+      const action = btn.dataset.action;
+      if (!id || !action) return;
+      e.stopPropagation();
+      if (action === 'deleteuser') {
+        const type = btn.dataset.type;
+        const uid = parseInt(id);
+        let arr = null;
+        if (type === 'amenity') arr = userAmenities;
+        if (type === 'bypass') arr = userBypasses;
+        if (type === 'truck') arr = userTruckParks;
+        if (type === 'hookup') arr = userHookups;
+        if (type === 'flash') arr = flashMarkers;
+        if (type === 'bbq') arr = userMarkers;
+        if (arr) {
+          const idx = arr.findIndex(m => m._userId === uid);
+          if (idx >= 0) {
+            arr[idx].remove();
+            arr.splice(idx, 1);
+            document.getElementById('infoBar').textContent = 'User marker deleted';
+          }
+        }
+      }
+      if (action === 'directions') {
+        const [lon, lat] = id.split(',');
+        document.getElementById('end').value = lat + ', ' + lon;
+        document.getElementById('infoBar').textContent = 'End set to marker. Click Plan Approved Route.';
+      }
+      if (action === 'delete') deleteStation(parseInt(id));
+      if (action === 'deletestop') deleteStop(id);
+      if (action === 'deletetruck') deleteTruckPark(id);
+      if (action === 'deletehookup') deleteHookup(id);
+      if (action === 'deletebypass') deleteBypass(id);
+    });
+
+    window.deleteStation = function(id) {
+      const idx = inspectionStations.findIndex(s => s.id === id);
+      if (idx >= 0) {
+        inspectionStations.splice(idx, 1);
+        addMarkers();
+        document.getElementById('infoBar').textContent = 'BBQ station deleted';
+      }
+    };
+
+    window.deleteTruckPark = function(name) {
+      const idx = truckParks.findIndex(t => t.name === name);
+      if (idx >= 0) {
+        truckParks.splice(idx, 1);
+        addTruckParks();
+        document.getElementById('infoBar').textContent = 'Truck park deleted';
+      }
+    };
+
+    window.deleteHookup = function(name) {
+      const idx = hookups.findIndex(h => h.name === name);
+      if (idx >= 0) {
+        hookups.splice(idx, 1);
+        addHookups();
+        document.getElementById('infoBar').textContent = 'Hookup deleted';
+      }
+    };
+
+    window.deleteBypass = function(name) {
+      const idx = hvBypasses.findIndex(b => b.name === name);
+      if (idx >= 0) {
+        hvBypasses.splice(idx, 1);
+        addBypasses();
+        document.getElementById('infoBar').textContent = 'Bypass deleted';
+      }
+    };
+
+    window.deleteStop = function(name) {
+      const idx = truckStops.findIndex(s => s.name === name);
+      if (idx >= 0) {
+        truckStops.splice(idx, 1);
+        addMarkers();
+        document.getElementById('infoBar').textContent = 'Roadhouse deleted';
+      }
+    };
+
+    window.toggleStatus = function(id) {
+      const st = inspectionStations.find(s => s.id === id);
+      if (!st) return;
+      st.status = st.status === 'hot' ? 'cold' : 'hot';
+      addMarkers();
+      document.getElementById('infoBar').textContent = `Updated ${st.name} to ${st.status.toUpperCase()}`;
+    };
+
+    window.toggleLayer = function() {
+      isSatellite = !isSatellite;
+      const btn = document.getElementById('layerBtn');
+      if (isSatellite) {
+        btn.textContent = 'Switch to Streets';
+        map.setStyle({
+          version: 8,
+          sources: {
+            satellite: {
+              type: 'raster',
+              tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+              tileSize: 256,
+              attribution: 'Tiles © Esri'
+            },
+            labels: {
+              type: 'raster',
+              tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'],
+              tileSize: 256,
+              attribution: 'Roads & Labels © Esri'
+            }
+          },
+          layers: [
+            { id: 'satellite', type: 'raster', source: 'satellite' },
+            { id: 'labels', type: 'raster', source: 'labels' }
+          ]
+        });
+      } else {
+        btn.textContent = 'Switch to Satellite';
+        map.setStyle(streetStyle);
+      }
+      // Re-add layers and markers after style load
+      map.once('style.load', () => {
+        addMarkers();
+        addBypasses();
+        if (window.currentRoute) drawRoute(window.currentRoute);
+      });
+    };
+
+    function addNetworkLayer() {
+      if (map.getSource('approved-networks')) return;
+      const approvedNetworks = {
+        "type": "FeatureCollection",
+        "features": [
+          // NT
+          {
+            "type": "Feature",
+            "properties": { "name": "Stuart Highway", "status": "approved", "network": "NT/SA" },
+            "geometry": { "type": "LineString", "coordinates": [[130.845,-12.462],[131.0,-13.0],[132.0,-14.5],[133.0,-16.0],[133.5,-18.0],[134.0,-19.5],[134.5,-21.0],[135.0,-23.0],[135.5,-25.0],[135.8,-26.0],[135.75,-28.0],[136.5,-30.0],[137.5,-32.0],[138.6,-34.9]] }
+          },
+          {
+            "type": "Feature",
+            "properties": { "name": "Victoria Highway", "status": "approved", "network": "NT/WA" },
+            "geometry": { "type": "LineString", "coordinates": [[132.26,-14.47],[131.5,-15.5],[130.5,-16.0],[129.5,-16.2],[129.0,-16.0],[128.0,-15.8]] }
+          },
+          {
+            "type": "Feature",
+            "properties": { "name": "Barkly Highway", "status": "approved", "network": "NT/QLD" },
+            "geometry": { "type": "LineString", "coordinates": [[134.23,-19.65],[135.5,-19.8],[136.5,-20.0],[137.5,-20.5],[138.0,-20.7],[139.5,-20.5],[141.0,-20.7]] }
+          },
+          {
+            "type": "Feature",
+            "properties": { "name": "Tiger Brennan Drive", "status": "approved", "network": "NT" },
+            "geometry": { "type": "LineString", "coordinates": [[130.89,-12.45],[130.92,-12.46],[130.95,-12.47],[130.98,-12.48]] }
+          },
+          // WA Major RAV / Road Train
+          {
+            "type": "Feature",
+            "properties": { "name": "Great Northern Highway", "status": "approved", "network": "WA" },
+            "geometry": { "type": "LineString", "coordinates": [[115.86,-31.95],[116.0,-31.5],[116.2,-30.5],[117.0,-28.0],[118.0,-26.0],[119.0,-24.0],[120.0,-22.0],[121.0,-20.5],[122.0,-18.5],[123.0,-17.0],[124.0,-16.5],[125.5,-16.0],[126.5,-15.8]] }
+          },
+          {
+            "type": "Feature",
+            "properties": { "name": "North West Coastal Highway", "status": "approved", "network": "WA" },
+            "geometry": { "type": "LineString", "coordinates": [[114.6,-28.8],[115.0,-27.5],[116.0,-26.0],[117.0,-24.5],[118.0,-23.0],[118.6,-20.7],[119.5,-20.5],[120.5,-20.3]] }
+          },
+          {
+            "type": "Feature",
+            "properties": { "name": "Great Eastern Highway", "status": "approved", "network": "WA" },
+            "geometry": { "type": "LineString", "coordinates": [[115.86,-31.95],[116.5,-31.8],[117.5,-31.7],[118.5,-31.6],[119.5,-31.5],[120.5,-31.4],[121.5,-30.8],[122.5,-30.7],[123.5,-30.6]] }
+          },
+          {
+            "type": "Feature",
+            "properties": { "name": "Eyre Highway", "status": "approved", "network": "WA/SA" },
+            "geometry": { "type": "LineString", "coordinates": [[121.9,-32.1],[124.0,-32.0],[126.0,-32.0],[128.0,-31.9],[130.0,-31.8],[132.0,-31.5],[134.0,-32.0],[135.8,-32.5],[137.5,-34.0],[138.6,-34.9]] }
+          },
+          // NHVR / Eastern major corridors (B-double / Road Train sections)
+          {
+            "type": "Feature",
+            "properties": { "name": "Newell Highway", "status": "approved", "network": "NHVR" },
+            "geometry": { "type": "LineString", "coordinates": [[146.9,-36.1],[146.5,-35.5],[146.0,-34.5],[145.8,-33.5],[145.5,-32.5],[145.5,-31.5],[146.0,-30.5],[146.5,-29.5],[147.0,-28.5],[147.5,-27.5],[148.0,-26.5],[148.5,-25.5],[149.0,-24.5]] }
+          },
+          {
+            "type": "Feature",
+            "properties": { "name": "Hume Highway", "status": "approved", "network": "NHVR" },
+            "geometry": { "type": "LineString", "coordinates": [[144.96,-37.81],[145.5,-37.5],[146.0,-37.0],[146.5,-36.5],[147.0,-36.0],[147.5,-35.5],[148.0,-35.0],[149.0,-34.5],[150.5,-34.0],[151.2,-33.9]] }
+          },
+          {
+            "type": "Feature",
+            "properties": { "name": "Pacific Highway", "status": "approved", "network": "NHVR" },
+            "geometry": { "type": "LineString", "coordinates": [[151.21,-33.87],[152.0,-32.5],[153.0,-31.0],[153.4,-30.0],[153.1,-28.5],[153.0,-27.5],[153.0,-26.5],[153.1,-25.5]] }
+          },
+          {
+            "type": "Feature",
+            "properties": { "name": "Bruce Highway", "status": "approved", "network": "NHVR" },
+            "geometry": { "type": "LineString", "coordinates": [[153.03,-27.47],[152.8,-26.5],[152.5,-25.5],[151.5,-24.5],[150.5,-23.5],[149.0,-22.0],[147.5,-20.5],[146.8,-19.3]] }
+          },
+          {
+            "type": "Feature",
+            "properties": { "name": "Warrego Highway", "status": "approved", "network": "NHVR" },
+            "geometry": { "type": "LineString", "coordinates": [[153.03,-27.47],[152.0,-27.6],[151.0,-27.5],[150.0,-27.4],[149.0,-27.3],[148.0,-27.2],[147.0,-27.1],[146.0,-26.5],[145.0,-26.0]] }
+          },
+          {
+            "type": "Feature",
+            "properties": { "name": "Sturt Highway", "status": "approved", "network": "NHVR" },
+            "geometry": { "type": "LineString", "coordinates": [[138.6,-34.9],[140.0,-34.5],[141.5,-34.2],[143.0,-34.0],[144.5,-34.2],[146.0,-34.5],[147.5,-34.8],[149.0,-35.0]] }
+          }
+        ]
+      };
+      map.addSource('approved-networks', { type: 'geojson', data: approvedNetworks });
+      map.addLayer({
+        id: 'approved-lines',
+        type: 'line',
+        source: 'approved-networks',
+        paint: {
+          'line-color': '#22c55e',
+          'line-width': 4,
+          'line-opacity': 0.85
+        }
+      });
+    }
+
+    function drawRoute(coords) {
+      if (map.getSource('route')) {
+        map.getSource('route').setData({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: coords }
+        });
+      } else {
+        map.addSource('route', {
+          type: 'geojson',
+          data: {
+            type: 'Feature',
+            geometry: { type: 'LineString', coordinates: coords }
+          }
+        });
+        map.addLayer({
+          id: 'route-line',
+          type: 'line',
+          source: 'route',
+          paint: {
+            'line-color': '#3b82f6',
+            'line-width': 5,
+            'line-opacity': 0.9
+          }
+        });
+      }
+    }
+
+    let suggestTimer = null;
+    window.showSuggestions = function(input, listId) {
+      clearTimeout(suggestTimer);
+      const q = input.value.trim();
+      const list = document.getElementById(listId);
+      if (q.length < 3) {
+        list.style.display = 'none';
+        return;
+      }
+      suggestTimer = setTimeout(async () => {
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q + ', Australia')}&limit=5&addressdetails=1&extratags=1`);
+          const data = await res.json();
+          list.innerHTML = '';
+          if (data.length === 0) {
+            list.style.display = 'none';
+            return;
+          }
+          data.forEach(item => {
+            const div = document.createElement('div');
+            div.style.padding = '6px 8px';
+            div.style.cursor = 'pointer';
+            div.style.borderBottom = '1px solid #334155';
+            div.textContent = item.display_name;
+            div.onclick = () => {
+              input.value = item.display_name;
+              list.style.display = 'none';
+            };
+            list.appendChild(div);
+          });
+          list.style.display = 'block';
+        } catch (e) {
+          list.style.display = 'none';
+        }
+      }, 400);
+    };
+
+    async function geocode(place) {
+      // Support direct lat,lon input (from My Location)
+      const coordMatch = place.match(/^(-?\d+\.?\d*),\s*(-?\d+\.?\d*)$/);
+      if (coordMatch) {
+        return [parseFloat(coordMatch[2]), parseFloat(coordMatch[1])];
+      }
+      // Try multiple query formats for better match on shops/addresses
+      const queries = [
+        place + ', Australia',
+        place + ', QLD, Australia',
+        place + ', Queensland, Australia',
+        place
+      ];
+      for (const q of queries) {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=3&countrycodes=au`;
+        const res = await fetch(url, { headers: { 'Accept-Language': 'en' } });
+        const data = await res.json();
+        if (data && data.length > 0) {
+          return [parseFloat(data[0].lon), parseFloat(data[0].lat)];
+        }
+      }
+      return null;
+    }
+
+    window.startNavigation = function() {
+      if (!window.currentRoute || !window.currentSteps) {
+        document.getElementById('infoBar').textContent = 'Plan a route first.';
+        return;
+      }
+      const btn = document.getElementById('startNavBtn');
+      btn.textContent = 'Navigating…';
+      btn.disabled = true;
+      document.getElementById('infoBar').textContent = 'Navigation started — follow the directions.';
+
+      if (navigator.geolocation) {
+        navigator.geolocation.watchPosition(
+          (pos) => {
+            const lat = pos.coords.latitude;
+            const lon = pos.coords.longitude;
+            // Move user location marker
+            if (window.userLocationMarker) window.userLocationMarker.remove();
+            const el = document.createElement('div');
+            el.style.width = '16px';
+            el.style.height = '16px';
+            el.style.background = '#3b82f6';
+            el.style.borderRadius = '50%';
+            el.style.border = '3px solid white';
+            window.userLocationMarker = new maplibregl.Marker({ element: el })
+              .setLngLat([lon, lat])
+              .addTo(map);
+            map.easeTo({ center: [lon, lat], zoom: 15 });
+
+            // Find nearest upcoming step
+            let nearestIdx = 0;
+            let minDist = Infinity;
+            window.currentSteps.forEach((step, i) => {
+              const [sLon, sLat] = step.maneuver.location;
+              const d = Math.hypot(sLon - lon, sLat - lat);
+              if (d < minDist) { minDist = d; nearestIdx = i; }
+            });
+            const step = window.currentSteps[Math.min(nearestIdx, window.currentSteps.length - 1)];
+            const instr = step.maneuver.instruction || 'Continue';
+            document.getElementById('infoBar').textContent = `Next: ${instr}`;
+            // Voice guidance
+            if ('speechSynthesis' in window && window.lastSpoken !== instr) {
+              window.speechSynthesis.cancel();
+              const utterance = new SpeechSynthesisUtterance(instr);
+              utterance.rate = 1.0;
+              window.speechSynthesis.speak(utterance);
+              window.lastSpoken = instr;
+            }
+          },
+          (err) => { console.warn(err); },
+          { enableHighAccuracy: true }
+        );
+      }
+    };
+
+    window.planRoute = async function() {
+      const startStr = document.getElementById('start').value.trim();
+      const endStr = document.getElementById('end').value.trim();
+      const combo = document.getElementById('combo').value;
+      const length = document.getElementById('length').value;
+      const jur = document.getElementById('jurisdiction').value;
+      const info = document.getElementById('infoBar');
+
+      if (!startStr || !endStr) {
+        info.textContent = 'Please enter both start and end locations.';
+        return;
+      }
+
+      info.textContent = 'Geocoding locations…';
+      const start = await geocode(startStr);
+      const end = await geocode(endStr);
+
+      if (!start || !end) {
+        info.textContent = 'Could not find one or both locations. Try more specific names (e.g. "Darwin NT").';
+        return;
+      }
+
+      info.textContent = 'Calculating road route…';
+
+      // Real road routing via public OSRM
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${start[0]},${start[1]};${end[0]},${end[1]}?overview=full&geometries=geojson&steps=true`;
+      try {
+        const routeRes = await fetch(osrmUrl);
+        const routeData = await routeRes.json();
+
+        if (!routeData.routes || routeData.routes.length === 0) {
+          info.textContent = 'No road route found. Try different locations.';
+          return;
+        }
+
+        const route = routeData.routes[0];
+        const routeCoords = route.geometry.coordinates;
+        const distanceKm = (route.distance / 1000).toFixed(0);
+        const durationHrs = (route.duration / 3600).toFixed(1);
+
+        window.currentRoute = routeCoords;
+        drawRoute(routeCoords);
+
+        // Fit map to route
+        const bounds = new maplibregl.LngLatBounds();
+        routeCoords.forEach(c => bounds.extend(c));
+        map.fitBounds(bounds, { padding: 80 });
+
+        // Build turn-by-step directions in the side panel
+        const dirPanel = document.getElementById('directionsPanel');
+        let directionsHtml = `<strong>Step-by-step Navigation</strong><br><small>${distanceKm} km • ~${durationHrs} hrs</small><ol style="margin:8px 0 0 0;padding-left:18px;">`;
+        if (route.legs && route.legs[0] && route.legs[0].steps) {
+          route.legs[0].steps.forEach((step, i) => {
+            const dist = step.distance > 1000 ? (step.distance/1000).toFixed(1)+' km' : Math.round(step.distance)+' m';
+            const instr = step.maneuver.instruction || step.name || 'Continue';
+            directionsHtml += `<li style="margin-bottom:4px;">${instr} <span style="color:#94a3b8;">(${dist})</span></li>`;
+          });
+        }
+        directionsHtml += '</ol>';
+        dirPanel.innerHTML = directionsHtml;
+        dirPanel.style.display = 'block';
+        document.getElementById('startNavBtn').style.display = 'block';
+        window.currentSteps = route.legs && route.legs[0] ? route.legs[0].steps : [];
+
+        // Also show a short popup at the start
+        new maplibregl.Popup({ closeOnClick: false, maxWidth: '280px' })
+          .setLngLat(start)
+          .setHTML('<div class="popup-content"><strong>Directions</strong><br>See full step-by-step list in the panel.</div>')
+          .addTo(map);
+
+        info.textContent = `Route ready: ${startStr} → ${endStr} | ${distanceKm} km, ~${durationHrs} hrs. Step-by-step directions shown in panel.`;
+      } catch (err) {
+        info.textContent = 'Routing service unavailable. Try again in a moment.';
+        console.error(err);
+      }
+    };
+
+    map.on('load', () => {
+      addMarkers();
+      addBypasses();
+      addTruckParks();
+      addHookups();
+    });
+  </script>
+</body>
+</html>
+<!-- 
+Copyright © 2026 Shane Beattie. All rights reserved.
+Truckies Map App — Built by Truckies for Truckies.
+Prototype for Australian heavy vehicle drivers.
+-->
