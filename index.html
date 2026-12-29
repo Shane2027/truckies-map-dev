@@ -170,11 +170,11 @@ header h1 { flex: 1 1 180px; }
             <button type="submit">Save location</button>
             <button type="button" id="cancelLocation" class="secondary">Cancel</button>
           </form>
-          <button type="button" id="refreshAdmin" class="secondary">Refresh saved locations</button>
+          
           <h2 style="margin-top:16px">Pending submissions</h2>
           <button type="button" id="refreshQueue" class="secondary">Refresh approval queue</button>
           <div id="submissionQueue" style="font-size:12px;margin-top:8px"></div>
-          <div id="adminList" style="font-size:12px;margin-top:8px"></div>
+          
         </div>
         <p id="adminMessage" role="status" aria-live="polite" style="font-size:12px;margin-top:8px"></p>
       </section>
@@ -202,7 +202,7 @@ header h1 { flex: 1 1 180px; }
         if (typeof map !== 'undefined') setTimeout(() => map.resize(), 0);
       });
       let isSatellite = false;
-    let isCreator = true; // set to false for regular users
+    let isCreator = false; // authenticated admin only
     function makeDraggable(marker) {
       if (isCreator) marker.setDraggable(true);
       return marker;
@@ -1165,11 +1165,17 @@ header h1 { flex: 1 1 180px; }
     async function loadVerifiedLocations() {
       const info = document.getElementById('infoBar');
       try {
-        const response = await fetch(SUPABASE_URL + '/rest/v1/locations?select=id,name,category,latitude,longitude,state,amenities,notes,source_url,status&status=eq.verified&limit=1000', {
-          headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Accept: 'application/json' }
-        });
-        if (!response.ok) throw new Error('Supabase returned HTTP ' + response.status);
-        const rows = await response.json();
+        const rows = [];
+        // Supabase REST pages results; do not silently drop markers after the first 1000.
+        for (let offset=0; offset<100000; offset+=1000) {
+          const response = await fetch(SUPABASE_URL + '/rest/v1/locations?select=id,name,category,latitude,longitude,state,amenities,notes,source_url,status&status=eq.verified&order=id.asc&limit=1000&offset='+offset, {
+            headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Accept: 'application/json' }
+          });
+          if (!response.ok) throw new Error('Supabase returned HTTP ' + response.status);
+          const page = await response.json();
+          rows.push(...page);
+          if (page.length < 1000) break;
+        }
         if (!Array.isArray(rows)) throw new Error('Unexpected location response');
         verifiedLocationMarkers.forEach(m => m.remove());
         verifiedLocationMarkers = [];
@@ -1231,7 +1237,7 @@ header h1 { flex: 1 1 180px; }
 
       // Admin sessions remain in memory only. Database RLS checks the actual Auth user.
       const ADMIN_UID = 'addcbbee-f7e9-4256-948c-1b3b042bafcf';
-      let adminToken = null, adminRows = [], choosingLocation = false;
+      let adminToken = null, choosingLocation = false, movingMarker = null, originalCoords = null;
       const byId = id => document.getElementById(id);
       const adminMsg = text => { byId('adminMessage').textContent = text; };
       async function adminRequest(path, method='GET', data) {
@@ -1254,7 +1260,7 @@ header h1 { flex: 1 1 180px; }
           const data = await res.json();
           byId('adminPassword').value = '';
           if (!res.ok || !data.access_token || data.user?.id !== ADMIN_UID) throw new Error('Login failed or account is not an administrator.');
-          adminToken = data.access_token;
+          adminToken = data.access_token; isCreator=true;
           byId('adminLogin').hidden = true;
           byId('adminTools').hidden = false;
           adminMsg('Administrator signed in.');
@@ -1263,7 +1269,7 @@ header h1 { flex: 1 1 180px; }
         } catch(err) { adminMsg(err.message); }
       });
       byId('adminSignOut').addEventListener('click', () => {
-        adminToken=null; choosingLocation=false; byId('adminTools').hidden=true;
+        adminToken=null; isCreator=false; choosingLocation=false; if(movingMarker){movingMarker.remove();movingMarker=null;} loadVerifiedLocations(); byId('adminTools').hidden=true;
         byId('adminLogin').hidden=false; byId('locationForm').hidden=true;
         adminRows=[]; adminMsg('Signed out.');
       });
@@ -1281,44 +1287,34 @@ header h1 { flex: 1 1 180px; }
         adminMsg('Coordinates selected. Complete the details and save.');
       });
       byId('cancelLocation').addEventListener('click', () => {
-        choosingLocation=false; byId('locationForm').hidden=true;
+        choosingLocation=false; byId('locationForm').hidden=true; if(movingMarker){movingMarker.remove();movingMarker=null;}
       });
-      async function refreshAdminLocations() {
+      function openLocationEditor(row) {
         if (!adminToken) return;
-        try {
-          adminRows = await adminRequest('locations?select=*&order=created_at.desc&limit=500');
-          const list=byId('adminList'); list.replaceChildren();
-          if (!adminRows.length) list.textContent='No saved locations yet.';
-          adminRows.forEach(row => {
-            const wrap=document.createElement('div');
-            wrap.style.cssText='padding:8px 0;border-bottom:1px solid #475569';
-            const title=document.createElement('div');
-            title.textContent=(row.name||'Unnamed')+' ('+row.status+')';
-            wrap.appendChild(title);
-            const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Edit';
-            edit.addEventListener('click',()=>{
-              byId('locationForm').hidden=false; choosingLocation=false;
-              for (const [field,value] of Object.entries({locationId:row.id,locName:row.name,locCategory:row.category,locLat:row.latitude,locLon:row.longitude,locState:row.state||'QLD',locSource:row.source_url||'',locNotes:row.notes||'',locStatus:row.status})) byId(field).value=value;
-              byId('locVerifyType').value=(row.notes||'').startsWith('Officially verified.')?'officially_verified':(row.notes||'').startsWith('Driver verified.')?'driver_verified':'unverified';adminMsg('Editing '+row.name);
-            });
-            const del=document.createElement('button');del.type='button';del.className='secondary';del.textContent='Delete';
-            del.addEventListener('click',async()=>{
-              if (!confirm('Permanently delete '+row.name+'?')) return;
-              try { await adminRequest('locations?id=eq.'+encodeURIComponent(row.id),'DELETE');await refreshAdminLocations();await loadVerifiedLocations(); }
-              catch(err){adminMsg('Delete failed: '+err.message);}
-            });
-            wrap.append(edit,del);list.appendChild(wrap);
-          });
-        } catch(err){adminMsg('Could not load admin locations: '+err.message);}
+        choosingLocation=false;
+        byId('locationForm').hidden=false;
+        for (const [field,value] of Object.entries({locationId:row.id,locName:row.name,locCategory:row.category,locLat:row.latitude,locLon:row.longitude,locState:row.state||'QLD',locSource:row.source_url||'',locNotes:row.notes||'',locStatus:row.status})) byId(field).value=value;
+        byId('locVerifyType').value=(row.notes||'').startsWith('Officially verified.')?'officially_verified':(row.notes||'').startsWith('Driver verified.')?'driver_verified':'unverified';
+        if (movingMarker) { movingMarker.remove(); movingMarker=null; }
+        originalCoords=[Number(row.longitude),Number(row.latitude)];
+        movingMarker=new maplibregl.Marker({draggable:true,color:'#f59e0b'}).setLngLat(originalCoords).addTo(map);
+        movingMarker.on('dragend',()=>{const c=movingMarker.getLngLat();byId('locLat').value=c.lat.toFixed(6);byId('locLon').value=c.lng.toFixed(6);});
+        plannerPanel.classList.remove('is-collapsed');plannerToggle.textContent='Hide Planner';
+        plannerToggle.setAttribute('aria-expanded','true');
+        byId('locationForm').scrollIntoView({block:'nearest'});
+        adminMsg('Editing '+row.name+'. Drag the orange marker, then Save location.');
       }
-      byId('refreshAdmin').addEventListener('click',refreshAdminLocations);
+      async function refreshAdminLocations() {
+        // Approved locations are edited by clicking their map markers, not a giant list.
+        await loadVerifiedLocations();
+      }
       byId('locationForm').addEventListener('submit',async e=>{
         e.preventDefault(); if (!adminToken) return;
         const latitude=Number(byId('locLat').value),longitude=Number(byId('locLon').value);
         if (!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180){adminMsg('Invalid coordinates.');return;}
         const status=byId('locStatus').value, source=byId('locSource').value.trim();
         // Firsthand driver verification is allowed without a URL.
-        const data={name:byId('locName').value.trim(),category:byId('locCategory').value,latitude,longitude,state:byId('locState').value,source_url:source||null,notes:prefixedNotes||null,status,verified_at:status==='verified'?new Date().toISOString():null};
+        const data={name:byId('locName').value.trim(),category:byId('locCategory').value,latitude,longitude,state:byId('locState').value,source_url:source||null,notes:((byId('locVerifyType').value==='officially_verified'?'Officially verified. ':byId('locVerifyType').value==='driver_verified'?'Driver verified. ':'')+byId('locNotes').value.trim())||null,status,verified_at:status==='verified'?new Date().toISOString():null};
         try {
           const id=byId('locationId').value;
           await adminRequest(id?'locations?id=eq.'+encodeURIComponent(id):'locations',id?'PATCH':'POST',data);
@@ -1393,7 +1389,7 @@ header h1 { flex: 1 1 180px; }
                 try {await adminRequest('location_submissions?id=eq.'+encodeURIComponent(row.id),'PATCH',{status:'approved'});}
                 catch(e){throw new Error('Location published, but queue update failed. Check for duplicates before retrying. '+e.message);}
                 adminMsg('Approved and published '+row.name);
-                await refreshQueue();await refreshAdminLocations();await loadVerifiedLocations();
+                await refreshQueue();await loadVerifiedLocations();
               }catch(err){adminMsg('Approval failed: '+err.message);approve.disabled=false;}
             });
             const reject=document.createElement('button');reject.type='button';reject.className='secondary';reject.textContent='Reject';
