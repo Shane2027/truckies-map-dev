@@ -1244,7 +1244,7 @@ header h1 { flex: 1 1 180px; }
             }
           if (adminToken) {
             const edit = document.createElement('button'); edit.type='button'; edit.textContent='Edit / Move';
-            edit.addEventListener('click',()=>openLocationEditor(item)); box.appendChild(edit);
+            edit.addEventListener('click',()=>openLocationEditor(item,marker)); box.appendChild(edit);
           }
           const marker = new maplibregl.Marker({element:el,draggable:false})
             .setLngLat([lon,lat])
@@ -1296,12 +1296,12 @@ header h1 { flex: 1 1 180px; }
         } catch(err) { adminMsg(err.message); }
       });
       byId('adminSignOut').addEventListener('click', () => {
-        adminToken=null; isCreator=false; choosingLocation=false; if(movingMarker){movingMarker.remove();movingMarker=null;} loadVerifiedLocations(); byId('adminTools').hidden=true;
+        adminToken=null; isCreator=false; choosingLocation=false; finishMarkerEdit(false); loadVerifiedLocations(); byId('adminTools').hidden=true;
         byId('adminLogin').hidden=false; byId('locationForm').hidden=true;
         adminRows=[]; adminMsg('Signed out.');
       });
       byId('pickLocation').addEventListener('click', () => {
-        choosingLocation=true; byId('locationId').value='';
+        finishMarkerEdit(false); choosingLocation=true; byId('locationId').value='';
         byId('locationForm').reset();byId('locVerifyType').value='driver_verified'; byId('locationForm').hidden=false;
         addMode=addBypassMode=addAmenityMode=addFlashMode=addTruckParkMode=addHookupMode=false;
         adminMsg('Click the map to select a location.');
@@ -1313,18 +1313,24 @@ header h1 { flex: 1 1 180px; }
         byId('locLon').value=e.lngLat.lng.toFixed(6);
         adminMsg('Coordinates selected. Complete the details and save.');
       });
+      function finishMarkerEdit(saved) {
+        if(!movingMarker)return;
+        if(!saved && originalCoords)movingMarker.setLngLat(originalCoords);
+        movingMarker.setDraggable(false); movingMarker.getElement().style.outline='';
+        movingMarker=null; originalCoords=null;
+      }
       byId('cancelLocation').addEventListener('click', () => {
-        choosingLocation=false; byId('locationForm').hidden=true; if(movingMarker){movingMarker.remove();movingMarker=null;}
+        choosingLocation=false; byId('locationForm').hidden=true; finishMarkerEdit(false);
       });
-      function openLocationEditor(row) {
+      function openLocationEditor(row,marker) {
         if (!adminToken) return;
         choosingLocation=false;
         byId('locationForm').hidden=false;
         for (const [field,value] of Object.entries({locationId:row.id,locName:row.name,locCategory:row.category,locLat:row.latitude,locLon:row.longitude,locState:row.state||'QLD',locSource:row.source_url||'',locNotes:(row.notes||'').replace(/^(Driver verified\. |Officially verified\. )/i,''),locStatus:row.status})) byId(field).value=value;
         byId('locVerifyType').value=(row.notes||'').startsWith('Officially verified.')?'officially_verified':(row.notes||'').startsWith('Driver verified.')?'driver_verified':'unverified';
-        if (movingMarker) { movingMarker.remove(); movingMarker=null; }
+        if (movingMarker) finishMarkerEdit(false);
         originalCoords=[Number(row.longitude),Number(row.latitude)];
-        movingMarker=new maplibregl.Marker({draggable:true,color:'#f59e0b'}).setLngLat(originalCoords).addTo(map);
+        movingMarker=marker; movingMarker.getPopup()?.remove(); movingMarker.setDraggable(true); movingMarker.getElement().style.outline='3px solid #f59e0b';
         movingMarker.on('dragend',()=>{const c=movingMarker.getLngLat();byId('locLat').value=c.lat.toFixed(6);byId('locLon').value=c.lng.toFixed(6);});
         plannerPanel.classList.remove('is-collapsed');plannerToggle.textContent='Hide Planner';
         plannerToggle.setAttribute('aria-expanded','true');
@@ -1345,9 +1351,9 @@ header h1 { flex: 1 1 180px; }
         try {
           const id=byId('locationId').value;
           await adminRequest(id?'locations?id=eq.'+encodeURIComponent(id):'locations',id?'PATCH':'POST',data);
-          byId('locationForm').hidden=true; choosingLocation=false;
+          byId('locationForm').hidden=true; choosingLocation=false; finishMarkerEdit(true);
           adminMsg('Location saved to Supabase.');
-          await refreshAdminLocations();await loadVerifiedLocations();
+          await loadVerifiedLocations();
         } catch(err){adminMsg('Save failed: '+err.message);}
       });
 
