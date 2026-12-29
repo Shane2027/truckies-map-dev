@@ -107,6 +107,9 @@ header h1 { flex: 1 1 180px; }
       </label>
       <label style="display:flex;align-items:center;gap:8px;margin-top:6px;">
         <input type="checkbox" id="showTruckParks" checked onchange="toggleTruckParks()"> Show Truck Parks
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+          <input type="checkbox" id="showRTAA" checked> Show RTAAs
       </label>
     </div>
     <button onclick="planRoute()">Plan Route</button>
@@ -1167,7 +1170,7 @@ header h1 { flex: 1 1 180px; }
         inspection_station: document.getElementById('showBBQ').checked,
         roadhouse: document.getElementById('showRoadhouses').checked,
         truck_parking: document.getElementById('showTruckParks').checked,
-        road_train_assembly: document.getElementById('showTruckParks').checked
+        road_train_assembly: document.getElementById('showRTAA').checked
       };
       const zoom=map.getZoom();
       verifiedLocationMarkers.forEach(marker=>{
@@ -1180,7 +1183,7 @@ header h1 { flex: 1 1 180px; }
         }
       });
     }
-    ['showBBQ','showRoadhouses','showTruckParks'].forEach(id=>
+    ['showBBQ','showRoadhouses','showTruckParks','showRTAA'].forEach(id=>
       document.getElementById(id).addEventListener('change',filterVerifiedMarkers));
     map.on('zoomend',filterVerifiedMarkers);
     async function loadVerifiedLocations() {
@@ -1200,7 +1203,10 @@ header h1 { flex: 1 1 180px; }
         if (!Array.isArray(rows)) throw new Error('Unexpected location response');
         verifiedLocationMarkers.forEach(m => m.remove());
         verifiedLocationMarkers = [];
-        rows.forEach(item => {
+          const renderedIds = new Set();
+          rows.forEach(item => {
+          if (renderedIds.has(item.id)) return;
+          renderedIds.add(item.id);
           const lat = Number(item.latitude), lon = Number(item.longitude);
           if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
           const symbol = locationSymbols[item.category];
