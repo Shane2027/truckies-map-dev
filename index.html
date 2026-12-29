@@ -1192,11 +1192,74 @@ header h1 { flex: 1 1 180px; }
       }
     };
 
+
+    // Public, read-only Supabase connection. RLS permits only verified locations.
+    const SUPABASE_URL = 'https://kcaqqjopksqbhdnktwku.supabase.co';
+    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_TPBrGh4ud6YAPTmURZ_hpw_dE67TTrC';
+    let verifiedLocationMarkers = [];
+    const locationSymbols = {
+      inspection_station: '🍖', roadhouse: '⛽',
+      truck_parking: '🚛', road_train_assembly: '🔗'
+    };
+    async function loadVerifiedLocations() {
+      const info = document.getElementById('infoBar');
+      try {
+        const response = await fetch(SUPABASE_URL + '/rest/v1/locations?select=id,name,category,latitude,longitude,state,amenities,notes,source_url,status&status=eq.verified&limit=1000', {
+          headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Accept: 'application/json' }
+        });
+        if (!response.ok) throw new Error('Supabase returned HTTP ' + response.status);
+        const rows = await response.json();
+        if (!Array.isArray(rows)) throw new Error('Unexpected location response');
+        verifiedLocationMarkers.forEach(m => m.remove());
+        verifiedLocationMarkers = [];
+        rows.forEach(item => {
+          const lat = Number(item.latitude), lon = Number(item.longitude);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+          const symbol = locationSymbols[item.category];
+          if (!symbol) return;
+          const el = document.createElement('div');
+          el.textContent = symbol;
+          el.style.cssText = 'font-size:24px;cursor:pointer;';
+          const box = document.createElement('div');
+          box.className = 'popup-content';
+          const title = document.createElement('strong');
+          title.textContent = item.name || 'Verified location';
+          box.appendChild(title);
+          const detail = document.createElement('div');
+          detail.textContent = [item.category.replaceAll('_',' '),item.state || ''].filter(Boolean).join(' • ');
+          box.appendChild(detail);
+          if (item.notes) {
+            const note = document.createElement('div');
+            note.textContent = item.notes;
+            box.appendChild(note);
+          }
+          if (item.source_url && /^https:\/\//i.test(item.source_url)) {
+            const link = document.createElement('a');
+            link.href = item.source_url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'Verification source';
+            box.appendChild(link);
+          }
+          const marker = new maplibregl.Marker({element:el})
+            .setLngLat([lon,lat])
+            .setPopup(new maplibregl.Popup().setDOMContent(box))
+            .addTo(map);
+          verifiedLocationMarkers.push(marker);
+        });
+        info.textContent = 'Loaded ' + verifiedLocationMarkers.length + ' verified locations from Supabase.';
+      } catch (error) {
+        console.error('Verified locations unavailable:', error);
+        info.textContent = 'Verified locations could not be loaded. Map remains available.';
+      }
+    }
+
     map.on('load', () => {
       addMarkers();
       addBypasses();
       addTruckParks();
       addHookups();
+      loadVerifiedLocations();
     });
   </script>
 </body>
