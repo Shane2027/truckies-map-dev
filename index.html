@@ -1162,6 +1162,27 @@ header h1 { flex: 1 1 180px; }
       inspection_station: '🍖', roadhouse: '⛽',
       truck_parking: '🚛', road_train_assembly: '🔗'
     };
+    function filterVerifiedMarkers() {
+      const show = {
+        inspection_station: document.getElementById('showBBQ').checked,
+        roadhouse: document.getElementById('showRoadhouses').checked,
+        truck_parking: document.getElementById('showTruckParks').checked,
+        road_train_assembly: document.getElementById('showTruckParks').checked
+      };
+      const zoom=map.getZoom();
+      verifiedLocationMarkers.forEach(marker=>{
+        const visible=Boolean(show[marker._category]);
+        if(visible) marker.addTo(map); else marker.remove();
+        const icon=marker.getElement().querySelector('.verified-map-icon');
+        if(icon) {
+          icon.style.fontSize=zoom<6?'9px':zoom<9?'13px':'19px';
+          icon.style.opacity=zoom<6?'0.65':'1';
+        }
+      });
+    }
+    ['showBBQ','showRoadhouses','showTruckParks'].forEach(id=>
+      document.getElementById(id).addEventListener('change',filterVerifiedMarkers));
+    map.on('zoomend',filterVerifiedMarkers);
     async function loadVerifiedLocations() {
       const info = document.getElementById('infoBar');
       try {
@@ -1186,7 +1207,7 @@ header h1 { flex: 1 1 180px; }
           if (!symbol) return;
           const el = document.createElement('div');
           el.textContent = symbol;
-          el.style.cssText = 'font-size:24px;cursor:pointer;';
+          el.className='verified-map-icon'; el.style.cssText = 'font-size:15px;line-height:1;cursor:pointer;width:20px;height:20px;text-align:center;';
           const box = document.createElement('div');
           box.className = 'popup-content';
           const title = document.createElement('strong');
