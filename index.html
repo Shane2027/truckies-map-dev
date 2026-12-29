@@ -129,6 +129,36 @@ header h1 { flex: 1 1 180px; }
       <div>⛽ Roadhouse</div>
     </div>
     <div id="directionsPanel" style="display:none;margin-top:12px;max-height:220px;overflow:auto;background:#1e293b;border-radius:8px;padding:10px;font-size:12px;"></div>
+
+      <section id="adminArea" style="margin-top:18px;border-top:1px solid #475569;padding-top:12px">
+        <h2>Location administration</h2>
+        <form id="adminLogin">
+          <label for="adminEmail">Supabase Auth email</label><input id="adminEmail" type="email" autocomplete="username" required>
+          <label for="adminPassword">Password</label><input id="adminPassword" type="password" autocomplete="current-password" required>
+          <button type="submit">Sign in</button>
+        </form>
+        <div id="adminTools" hidden>
+          <button type="button" id="adminSignOut" class="secondary">Sign out</button>
+          <p style="font-size:12px;margin:10px 0">Select Add location, then click the map to set coordinates. New locations stay pending until approved.</p>
+          <button type="button" id="pickLocation">Add location on map</button>
+          <form id="locationForm" hidden>
+            <input type="hidden" id="locationId">
+            <label for="locName">Location name</label><input id="locName" required maxlength="160">
+            <label for="locCategory">Category</label><select id="locCategory"><option value="inspection_station">Inspection station</option><option value="roadhouse">Roadhouse</option><option value="truck_parking">Truck parking</option><option value="road_train_assembly">Road train assembly</option></select>
+            <label for="locLat">Latitude</label><input id="locLat" type="number" step="any" min="-90" max="90" required>
+            <label for="locLon">Longitude</label><input id="locLon" type="number" step="any" min="-180" max="180" required>
+            <label for="locState">State</label><select id="locState"><option>QLD</option><option>NSW</option><option>VIC</option><option>SA</option><option>WA</option><option>NT</option><option>TAS</option><option>ACT</option></select>
+            <label for="locSource">Verification source URL</label><input id="locSource" type="url" placeholder="https://...">
+            <label for="locNotes">Notes</label><input id="locNotes" maxlength="500">
+            <label for="locStatus">Review status</label><select id="locStatus"><option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option></select>
+            <button type="submit">Save location</button>
+            <button type="button" id="cancelLocation" class="secondary">Cancel</button>
+          </form>
+          <button type="button" id="refreshAdmin" class="secondary">Refresh saved locations</button>
+          <div id="adminList" style="font-size:12px;margin-top:8px"></div>
+        </div>
+        <p id="adminMessage" role="status" aria-live="polite" style="font-size:12px;margin-top:8px"></p>
+      </section>
     <div class="disclaimer">
       Indicative only. Always confirm with the official NHVR National Network Map (maps.nhvr.gov.au) and state authorities. Route follows real roads via OSRM. Production version will pull live NHVR approved networks. Unverified preloaded locations have been removed. Manually added points are not independently verified. No route is confirmed as heavy-vehicle approved by this prototype.
     </div>
@@ -1253,6 +1283,105 @@ header h1 { flex: 1 1 180px; }
         info.textContent = 'Verified locations could not be loaded. Map remains available.';
       }
     }
+
+
+      // Admin sessions remain in memory only. Database RLS checks the actual Auth user.
+      const ADMIN_UID = 'addcbbee-f7e9-4256-948c-1b3b042bafcf';
+      let adminToken = null, adminRows = [], choosingLocation = false;
+      const byId = id => document.getElementById(id);
+      const adminMsg = text => { byId('adminMessage').textContent = text; };
+      async function adminRequest(path, method='GET', data) {
+        const response = await fetch(SUPABASE_URL + '/rest/v1/' + path, {
+          method,
+          headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: 'Bearer ' + adminToken,
+            'Content-Type':'application/json', Prefer:'return=representation' },
+          ...(data === undefined ? {} : {body:JSON.stringify(data)})
+        });
+        if (!response.ok) throw new Error((await response.text()).slice(0,200));
+        return response.status === 204 ? [] : response.json();
+      }
+      byId('adminLogin').addEventListener('submit', async e => {
+        e.preventDefault();
+        try {
+          const res = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+            method:'POST', headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
+            body:JSON.stringify({email:byId('adminEmail').value.trim(),password:byId('adminPassword').value})
+          });
+          const data = await res.json();
+          byId('adminPassword').value = '';
+          if (!res.ok || !data.access_token || data.user?.id !== ADMIN_UID) throw new Error('Login failed or account is not an administrator.');
+          adminToken = data.access_token;
+          byId('adminLogin').hidden = true;
+          byId('adminTools').hidden = false;
+          adminMsg('Administrator signed in.');
+          await refreshAdminLocations();
+        } catch(err) { adminMsg(err.message); }
+      });
+      byId('adminSignOut').addEventListener('click', () => {
+        adminToken=null; choosingLocation=false; byId('adminTools').hidden=true;
+        byId('adminLogin').hidden=false; byId('locationForm').hidden=true;
+        adminRows=[]; adminMsg('Signed out.');
+      });
+      byId('pickLocation').addEventListener('click', () => {
+        choosingLocation=true; byId('locationId').value='';
+        byId('locationForm').reset(); byId('locationForm').hidden=false;
+        addMode=addBypassMode=addAmenityMode=addFlashMode=addTruckParkMode=addHookupMode=false;
+        adminMsg('Click the map to select a location.');
+      });
+      map.on('click', e => {
+        if (!choosingLocation || !adminToken) return;
+        choosingLocation=false;
+        byId('locLat').value=e.lngLat.lat.toFixed(6);
+        byId('locLon').value=e.lngLat.lng.toFixed(6);
+        adminMsg('Coordinates selected. Complete the details and save.');
+      });
+      byId('cancelLocation').addEventListener('click', () => {
+        choosingLocation=false; byId('locationForm').hidden=true;
+      });
+      async function refreshAdminLocations() {
+        if (!adminToken) return;
+        try {
+          adminRows = await adminRequest('locations?select=*&order=created_at.desc&limit=500');
+          const list=byId('adminList'); list.replaceChildren();
+          if (!adminRows.length) list.textContent='No saved locations yet.';
+          adminRows.forEach(row => {
+            const wrap=document.createElement('div');
+            wrap.style.cssText='padding:8px 0;border-bottom:1px solid #475569';
+            const title=document.createElement('div');
+            title.textContent=(row.name||'Unnamed')+' ('+row.status+')';
+            wrap.appendChild(title);
+            const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Edit';
+            edit.addEventListener('click',()=>{
+              byId('locationForm').hidden=false; choosingLocation=false;
+              for (const [field,value] of Object.entries({locationId:row.id,locName:row.name,locCategory:row.category,locLat:row.latitude,locLon:row.longitude,locState:row.state||'QLD',locSource:row.source_url||'',locNotes:row.notes||'',locStatus:row.status})) byId(field).value=value;
+              adminMsg('Editing '+row.name);
+            });
+            const del=document.createElement('button');del.type='button';del.className='secondary';del.textContent='Delete';
+            del.addEventListener('click',async()=>{
+              if (!confirm('Permanently delete '+row.name+'?')) return;
+              try { await adminRequest('locations?id=eq.'+encodeURIComponent(row.id),'DELETE');await refreshAdminLocations();await loadVerifiedLocations(); }
+              catch(err){adminMsg('Delete failed: '+err.message);}
+            });
+            wrap.append(edit,del);list.appendChild(wrap);
+          });
+        } catch(err){adminMsg('Could not load admin locations: '+err.message);}
+      }
+      byId('refreshAdmin').addEventListener('click',refreshAdminLocations);
+      byId('locationForm').addEventListener('submit',async e=>{
+        e.preventDefault(); if (!adminToken) return;
+        const latitude=Number(byId('locLat').value),longitude=Number(byId('locLon').value);
+        if (!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180){adminMsg('Invalid coordinates.');return;}
+        const status=byId('locStatus').value, source=byId('locSource').value.trim();
+        if(status==='verified'&&!source){adminMsg('Add a verification source before approving.');return;}
+        const data={name:byId('locName').value.trim(),category:byId('locCategory').value,latitude,longitude,state:byId('locState').value,source_url:source||null,notes:byId('locNotes').value.trim()||null,status,verified_at:status==='verified'?new Date().toISOString():null};
+        try {
+          const id=byId('locationId').value;
+          await adminRequest(id?'locations?id=eq.'+encodeURIComponent(id):'locations',id?'PATCH':'POST',data);
+          byId('locationForm').hidden=true; choosingLocation=false;
+          adminMsg('Location saved to Supabase.');
+          await refreshAdminLocations();await loadVerifiedLocations();
+        } catch(err){adminMsg('Save failed: '+err.message);}
+      });
 
     map.on('load', () => {
       addMarkers();
