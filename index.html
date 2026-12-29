@@ -123,7 +123,14 @@ header h1 { flex: 1 1 180px; }
       <section id="publicSubmitArea" style="margin-top:14px;border-top:1px solid #475569;padding-top:12px">
         <h2>Suggest a location</h2>
         <p style="font-size:12px;line-height:1.5">Anyone can submit a location. Shane reviews every suggestion before it appears publicly.</p>
-        <button type="button" id="publicPick">Submit a location</button>
+        <label for="quickAddType">Add location type</label>
+          <select id="quickAddType">
+            <option value="inspection_station">BBQ / inspection area</option>
+            <option value="roadhouse">Roadhouse</option>
+            <option value="truck_parking">Truck parking bay</option>
+            <option value="road_train_assembly">Road train assembly / hookup</option>
+          </select>
+          <button type="button" id="publicPick">+ Add Location</button>
         <form id="publicForm" hidden>
           <label for="pubName">Name</label><input id="pubName" required minlength="3" maxlength="160">
           <label for="pubCategory">Type</label><select id="pubCategory"><option value="inspection_station">Inspection station</option><option value="roadhouse">Roadhouse</option><option value="truck_parking">Truck parking bay</option><option value="road_train_assembly">Road train assembly area</option></select>
@@ -156,7 +163,8 @@ header h1 { flex: 1 1 180px; }
             <label for="locLat">Latitude</label><input id="locLat" type="number" step="any" min="-90" max="90" required>
             <label for="locLon">Longitude</label><input id="locLon" type="number" step="any" min="-180" max="180" required>
             <label for="locState">State</label><select id="locState"><option>QLD</option><option>NSW</option><option>VIC</option><option>SA</option><option>WA</option><option>NT</option><option>TAS</option><option>ACT</option></select>
-            <label for="locSource">Verification source URL</label><input id="locSource" type="url" placeholder="https://...">
+            <label for="locVerifyType">Verification type</label><select id="locVerifyType"><option value="driver_verified">Driver Verified (no URL required)</option><option value="officially_verified">Officially Verified (URL required)</option><option value="unverified">Unverified / pending</option></select>
+              <label for="locSource">Official source URL (optional for Driver Verified)</label><input id="locSource" type="url" placeholder="https://...">
             <label for="locNotes">Notes</label><input id="locNotes" maxlength="500">
             <label for="locStatus">Review status</label><select id="locStatus"><option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option></select>
             <button type="submit">Save location</button>
@@ -257,21 +265,6 @@ header h1 { flex: 1 1 180px; }
       }
     };
 
-    window.toggleAddBypass = function() {
-      addBypassMode = !addBypassMode;
-      addMode = false;
-      const btn = document.getElementById('addBypassBtn');
-      if (addBypassMode) {
-        btn.textContent = 'Click Map to Add Bypass (Cancel)';
-        btn.style.background = '#ef4444';
-        document.getElementById('infoBar').textContent = 'Add Bypass mode ON — click the map to drop a bypass marker.';
-      } else {
-        btn.textContent = 'Add Bypass';
-        btn.style.background = '';
-        document.getElementById('infoBar').textContent = 'Add Bypass mode off.';
-      }
-    };
-
     map.on('click', (e) => {
       if (addHookupMode) {
         const name = prompt('Name this hookup / road train assembly area:', 'Hookup');
@@ -368,31 +361,6 @@ header h1 { flex: 1 1 180px; }
         marker._userId = id;
         userAmenities.push(marker);
         document.getElementById('infoBar').textContent = `Added shower/toilet: ${name}`;
-        return;
-      }
-      if (addBypassMode) {
-        const name = prompt('Name this bypass:', 'User Bypass');
-        if (!name) return;
-        const note = prompt('Note (optional):', '') || '';
-        const coords = [e.lngLat.lng, e.lngLat.lat];
-        const el = document.createElement('div');
-        el.style.fontSize = '20px';
-        el.style.cursor = 'pointer';
-        el.textContent = '🛣️';
-        const id = Date.now();
-        const marker = new maplibregl.Marker({ element: el, draggable: true })
-          .setLngLat(coords)
-          .setPopup(new maplibregl.Popup().setHTML(`
-            <div class="popup-content">
-              <strong>${name}</strong><br>
-              ${note || 'User-added bypass'}<br>
-              <button data-action="deleteuser" data-id="${id}" data-type="bypass">Delete</button>
-            </div>
-          `))
-          .addTo(map);
-        marker._userId = id;
-        userBypasses.push(marker);
-        document.getElementById('infoBar').textContent = `Added bypass: ${name}`;
         return;
       }
       if (!addMode) return;
@@ -669,38 +637,6 @@ header h1 { flex: 1 1 180px; }
 
     let bypassMarkers = [];
 
-    function addBypasses() {
-      bypassMarkers.forEach(m => m.remove());
-      bypassMarkers = [];
-      const show = document.getElementById('showBypasses') && document.getElementById('showBypasses').checked;
-      userBypasses.forEach(m => {
-        if (show) m.addTo(map); else m.remove();
-      });
-      if (!show) return;
-      hvBypasses.forEach(bp => {
-        const el = document.createElement('div');
-        el.style.fontSize = '20px';
-        el.style.cursor = 'pointer';
-        el.textContent = '🛣️';
-        const marker = new maplibregl.Marker({ element: el, draggable: true })
-          .setLngLat(bp.coords[0])
-          .setPopup(new maplibregl.Popup().setHTML(`
-            <div class="popup-content">
-              <strong>${bp.name}</strong><br>
-              ${bp.note}<br>
-              <button data-action="directions" data-id="${bp.coords[0][0]},${bp.coords[0][1]}">Directions</button>
-              <button data-action="deletebypass" data-id="${bp.name}">Delete</button>
-            </div>
-          `))
-          .addTo(map);
-        bypassMarkers.push(marker);
-      });
-    }
-
-    window.toggleBypasses = function() {
-      addBypasses();
-    };
-
     window.toggleMarkers = function() {
       const showBBQ = document.getElementById('showBBQ').checked;
       const showStops = document.getElementById('showRoadhouses').checked;
@@ -797,7 +733,6 @@ header h1 { flex: 1 1 180px; }
         const uid = parseInt(id);
         let arr = null;
         if (type === 'amenity') arr = userAmenities;
-        if (type === 'bypass') arr = userBypasses;
         if (type === 'truck') arr = userTruckParks;
         if (type === 'hookup') arr = userHookups;
         if (type === 'flash') arr = flashMarkers;
@@ -850,14 +785,6 @@ header h1 { flex: 1 1 180px; }
       }
     };
 
-    window.deleteBypass = function(name) {
-      const idx = hvBypasses.findIndex(b => b.name === name);
-      if (idx >= 0) {
-        hvBypasses.splice(idx, 1);
-        // Bypass markers removed pending verification.
-        document.getElementById('infoBar').textContent = 'Bypass deleted';
-      }
-    };
 
     window.deleteStop = function(name) {
       const idx = truckStops.findIndex(s => s.name === name);
@@ -1329,7 +1256,7 @@ header h1 { flex: 1 1 180px; }
       });
       byId('pickLocation').addEventListener('click', () => {
         choosingLocation=true; byId('locationId').value='';
-        byId('locationForm').reset(); byId('locationForm').hidden=false;
+        byId('locationForm').reset();byId('locVerifyType').value='driver_verified'; byId('locationForm').hidden=false;
         addMode=addBypassMode=addAmenityMode=addFlashMode=addTruckParkMode=addHookupMode=false;
         adminMsg('Click the map to select a location.');
       });
@@ -1359,7 +1286,7 @@ header h1 { flex: 1 1 180px; }
             edit.addEventListener('click',()=>{
               byId('locationForm').hidden=false; choosingLocation=false;
               for (const [field,value] of Object.entries({locationId:row.id,locName:row.name,locCategory:row.category,locLat:row.latitude,locLon:row.longitude,locState:row.state||'QLD',locSource:row.source_url||'',locNotes:row.notes||'',locStatus:row.status})) byId(field).value=value;
-              adminMsg('Editing '+row.name);
+              byId('locVerifyType').value=(row.notes||'').startsWith('Officially verified.')?'officially_verified':(row.notes||'').startsWith('Driver verified.')?'driver_verified':'unverified';adminMsg('Editing '+row.name);
             });
             const del=document.createElement('button');del.type='button';del.className='secondary';del.textContent='Delete';
             del.addEventListener('click',async()=>{
@@ -1378,7 +1305,7 @@ header h1 { flex: 1 1 180px; }
         if (!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180){adminMsg('Invalid coordinates.');return;}
         const status=byId('locStatus').value, source=byId('locSource').value.trim();
         // Firsthand driver verification is allowed without a URL.
-        const data={name:byId('locName').value.trim(),category:byId('locCategory').value,latitude,longitude,state:byId('locState').value,source_url:source||null,notes:byId('locNotes').value.trim()||null,status,verified_at:status==='verified'?new Date().toISOString():null};
+        const data={name:byId('locName').value.trim(),category:byId('locCategory').value,latitude,longitude,state:byId('locState').value,source_url:source||null,notes:prefixedNotes||null,status,verified_at:status==='verified'?new Date().toISOString():null};
         try {
           const id=byId('locationId').value;
           await adminRequest(id?'locations?id=eq.'+encodeURIComponent(id):'locations',id?'PATCH':'POST',data);
@@ -1394,7 +1321,7 @@ header h1 { flex: 1 1 180px; }
       const pubMsg = text => { byId('publicMessage').textContent=text; };
       byId('publicPick').addEventListener('click',()=>{
         publicPicking=true; choosingLocation=false;
-        byId('publicForm').reset();byId('publicForm').hidden=false;
+        byId('publicForm').reset();byId('pubCategory').value=byId('quickAddType').value;byId('publicForm').hidden=false;
         pubMsg('Click the map to set coordinates, then complete the form.');
       });
       byId('publicCancel').addEventListener('click',()=>{
@@ -1444,6 +1371,7 @@ header h1 { flex: 1 1 180px; }
               approve.disabled=true;
               try {
                 const type=confirm('Officially verified? OK = official; Cancel = driver verified.');
+                if(type && !row.source_url){adminMsg('Official verification needs a source URL. Use Driver Verified instead.');approve.disabled=false;return;}
                 const prefix=type?'Officially verified. ':'Driver verified. ';
                 const record={name:row.name,category:row.category,latitude:row.latitude,longitude:row.longitude,
                   state:row.state,source_url:row.source_url,notes:prefix+(row.notes||''),status:'verified',verified_at:new Date().toISOString()};
@@ -1469,7 +1397,6 @@ header h1 { flex: 1 1 180px; }
 
     map.on('load', () => {
       addMarkers();
-      addBypasses();
       addTruckParks();
       addHookups();
       loadVerifiedLocations();
