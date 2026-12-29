@@ -109,7 +109,7 @@ header h1 { flex: 1 1 180px; }
         <input type="checkbox" id="showTruckParks" checked onchange="toggleTruckParks()"> Show Truck Parks
       </label>
     </div>
-    <button onclick="planRoute()">Plan Approved Route</button>
+    <button onclick="planRoute()">Plan Route</button>
     <button class="secondary" id="startNavBtn" onclick="startNavigation()" style="display:none;margin-top:6px;">Start Now</button>
     <button class="secondary" onclick="showMyLocation()">My Location</button>
     <div class="legend">
@@ -155,7 +155,7 @@ header h1 { flex: 1 1 180px; }
         <div id="adminTools" hidden>
           <button type="button" id="adminSignOut" class="secondary">Sign out</button>
           <p style="font-size:12px;margin:10px 0">Select Add location, then click the map to set coordinates. New locations stay pending until approved.</p>
-          <button type="button" id="pickLocation">Add location on map</button>
+          <button type="button" id="pickLocation">+ Add Location</button>
           <form id="locationForm" hidden>
             <input type="hidden" id="locationId">
             <label for="locName">Location name</label><input id="locName" required maxlength="160">
@@ -749,7 +749,7 @@ header h1 { flex: 1 1 180px; }
       if (action === 'directions') {
         const [lon, lat] = id.split(',');
         document.getElementById('end').value = lat + ', ' + lon;
-        document.getElementById('infoBar').textContent = 'End set to marker. Click Plan Approved Route.';
+        document.getElementById('infoBar').textContent = 'End set to marker. Click Plan Route.';
       }
       if (action === 'delete') deleteStation(parseInt(id));
       if (action === 'deletestop') deleteStop(id);
@@ -1000,7 +1000,7 @@ header h1 { flex: 1 1 180px; }
 
     async function geocode(place) {
       // Support direct lat,lon input (from My Location)
-      const coordMatch = place.match(/^(-?\d+\.?\d*),\s*(-?\d+\.?\d*)$/);
+      const coordMatch = place.match(/^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)$/);
       if (coordMatch) {
         return [parseFloat(coordMatch[2]), parseFloat(coordMatch[1])];
       }
@@ -1202,6 +1202,19 @@ header h1 { flex: 1 1 180px; }
             link.textContent = 'Verification source';
             box.appendChild(link);
           }
+            if (['roadhouse','truck_parking','road_train_assembly'].includes(item.category)) {
+              const directions=document.createElement('button');
+              directions.type='button';directions.textContent='Get Directions';
+              directions.addEventListener('click',()=>{
+                document.getElementById('end').value=lat.toFixed(6)+', '+lon.toFixed(6);
+                plannerPanel.classList.remove('is-collapsed');
+                plannerToggle.textContent='Hide Planner';plannerToggle.setAttribute('aria-expanded','true');
+                plannerPanel.scrollTop=0;
+                document.getElementById('infoBar').textContent='Destination selected: '+item.name+'. Enter your start location and select Plan Route. Confirm heavy-vehicle access independently.';
+                document.getElementById('start').focus();
+              });
+              box.appendChild(directions);
+            }
           const marker = new maplibregl.Marker({element:el})
             .setLngLat([lon,lat])
             .setPopup(new maplibregl.Popup().setDOMContent(box))
