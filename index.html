@@ -52,6 +52,11 @@ header h1 { flex: 1 1 180px; }
 #plannerToggle { position: static; width: auto; flex: 0 0 auto; margin: 0; box-shadow: none; padding: 8px 12px; }
 .panel { top: 12px; }
 @media(max-width:640px) { header h1 { flex-basis: 100%; } .panel { top: 12px; } }
+
+/* Search control */
+#mapSearch{position:absolute;z-index:15;top:76px;right:55px;width:min(350px,calc(100vw - 80px));background:#0f172af2;border:1px solid #475569;border-radius:10px;padding:9px;box-shadow:0 4px 18px #0007}
+#mapSearch .search-row{display:flex;gap:6px}#mapSearch input{min-width:0;flex:1}#mapSearch button{width:auto;margin:0;white-space:nowrap}#mapSearchResults{max-height:190px;overflow:auto}#mapSearchResults button{display:block;text-align:left;width:100%;font-size:12px;background:#334155;color:#fff;margin:4px 0}#mapSearchStatus{font-size:12px;color:#cbd5e1;margin-top:5px}
+@media(max-width:640px){#mapSearch{top:94px;right:8px;width:min(340px,calc(100vw - 16px))}}
 </style>
 </head>
 <body>
@@ -62,15 +67,17 @@ header h1 { flex: 1 1 180px; }
   </header>
 
   <div id="map"></div>
+<form id="mapSearch" aria-label="Search map"><div class="search-row"><input id="mapSearchInput" aria-label="Search map" placeholder="Town, address or lat, lon" required><button type="submit">Search</button></div><div id="mapSearchStatus" role="status" aria-live="polite">Search Australia or enter GPS coordinates</div><div id="mapSearchResults"></div></form>
+
 
       <div class="panel" id="plannerPanel">
     <h2>Route Planner</h2>
     <label for="start">Start Location</label>
-    <input type="text" id="start" placeholder="e.g. Darwin, NT or Perth, WA" oninput="showSuggestions(this, 'startSuggestions')">
+    <input type="text" id="start" placeholder="e.g. Darwin, NT or Perth, WA">
     <div id="startSuggestions" style="background:#1e293b;border-radius:6px;max-height:120px;overflow:auto;display:none;position:absolute;z-index:10;width:calc(100% - 40px);"></div>
     <button class="secondary" onclick="useMyLocationAsStart()" style="margin-top:6px;">Use My Location as Start</button>
     <label for="end">End Location</label>
-    <input type="text" id="end" placeholder="e.g. Alice Springs, Woolworths Perth, or any shop/landmark" oninput="showSuggestions(this, 'endSuggestions')">
+    <input type="text" id="end" placeholder="e.g. Alice Springs, Woolworths Perth, or any shop/landmark">
     <div id="endSuggestions" style="background:#1e293b;border-radius:6px;max-height:120px;overflow:auto;display:none;position:absolute;z-index:10;width:calc(100% - 40px);"></div>
     <div class="layer-toggle">
       <button class="secondary" id="layerBtn" onclick="toggleLayer()">Switch to Satellite</button>
@@ -233,6 +240,49 @@ header h1 { flex: 1 1 180px; }
     });
 
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
+    // Explicit map search: no automatic requests while typing.
+    let searchPin=null;
+    const searchForm=document.getElementById('mapSearch');
+    const searchInput=document.getElementById('mapSearchInput');
+    const searchResults=document.getElementById('mapSearchResults');
+    const searchStatus=document.getElementById('mapSearchStatus');
+    const searchCache=new Map();
+    let lastMapSearch=0;
+    function jumpToSearch(lat,lon,name){
+      if(searchPin)searchPin.remove();
+      searchPin=new maplibregl.Marker({color:'#f59e0b'}).setLngLat([lon,lat]).setPopup(new maplibregl.Popup().setText(name)).addTo(map);
+      map.flyTo({center:[lon,lat],zoom:16});
+      searchStatus.textContent=name+' | '+lat.toFixed(6)+', '+lon.toFixed(6);
+      searchResults.replaceChildren();
+    }
+    searchForm.addEventListener('submit',async e=>{
+      e.preventDefault();const q=searchInput.value.trim();if(!q)return;
+      const match=q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+      if(match){const lat=Number(match[1]),lon=Number(match[2]);
+        if(lat>=-90&&lat<=90&&lon>=-180&&lon<=180){jumpToSearch(lat,lon,'GPS search result');return;}
+        searchStatus.textContent='Invalid GPS coordinates';return;
+      }
+      searchResults.replaceChildren();searchStatus.textContent='Searching…';
+      try{
+        let data=searchCache.get(q.toLowerCase());
+        if(!data){
+          const wait=Math.max(0,1100-(Date.now()-lastMapSearch));
+          if(wait)await new Promise(r=>setTimeout(r,wait));
+          lastMapSearch=Date.now();
+          const url='https://nominatim.openstreetmap.org/search?format=json&countrycodes=au&limit=6&q='+encodeURIComponent(q);
+          const response=await fetch(url,{headers:{'Accept-Language':'en'}});
+          if(!response.ok)throw Error('Search service returned '+response.status);
+          data=await response.json();searchCache.set(q.toLowerCase(),data);
+        }
+        if(!data.length){searchStatus.textContent='No Australian matches. Try a nearby town or GPS coordinates.';return;}
+        searchStatus.textContent='Choose a result:';
+        for(const item of data){const lat=Number(item.lat),lon=Number(item.lon);if(!Number.isFinite(lat)||!Number.isFinite(lon))continue;
+          const b=document.createElement('button');b.type='button';b.textContent=item.display_name;
+          b.addEventListener('click',()=>jumpToSearch(lat,lon,item.display_name));searchResults.appendChild(b);
+        }
+      }catch(err){searchStatus.textContent='Search unavailable. GPS coordinates still work.';console.warn(err)}
+    });
+
 
     // NHVR / state Heavy Vehicle Safety Stations & inspection points (refined highway coords)
     const inspectionStations = [];
@@ -844,99 +894,6 @@ header h1 { flex: 1 1 180px; }
       });
     };
 
-    function addNetworkLayer() {
-      if (map.getSource('approved-networks')) return;
-      const approvedNetworks = {
-        "type": "FeatureCollection",
-        "features": [
-          // NT
-          {
-            "type": "Feature",
-            "properties": { "name": "Stuart Highway", "status": "approved", "network": "NT/SA" },
-            "geometry": { "type": "LineString", "coordinates": [[130.845,-12.462],[131.0,-13.0],[132.0,-14.5],[133.0,-16.0],[133.5,-18.0],[134.0,-19.5],[134.5,-21.0],[135.0,-23.0],[135.5,-25.0],[135.8,-26.0],[135.75,-28.0],[136.5,-30.0],[137.5,-32.0],[138.6,-34.9]] }
-          },
-          {
-            "type": "Feature",
-            "properties": { "name": "Victoria Highway", "status": "approved", "network": "NT/WA" },
-            "geometry": { "type": "LineString", "coordinates": [[132.26,-14.47],[131.5,-15.5],[130.5,-16.0],[129.5,-16.2],[129.0,-16.0],[128.0,-15.8]] }
-          },
-          {
-            "type": "Feature",
-            "properties": { "name": "Barkly Highway", "status": "approved", "network": "NT/QLD" },
-            "geometry": { "type": "LineString", "coordinates": [[134.23,-19.65],[135.5,-19.8],[136.5,-20.0],[137.5,-20.5],[138.0,-20.7],[139.5,-20.5],[141.0,-20.7]] }
-          },
-          {
-            "type": "Feature",
-            "properties": { "name": "Tiger Brennan Drive", "status": "approved", "network": "NT" },
-            "geometry": { "type": "LineString", "coordinates": [[130.89,-12.45],[130.92,-12.46],[130.95,-12.47],[130.98,-12.48]] }
-          },
-          // WA Major RAV / Road Train
-          {
-            "type": "Feature",
-            "properties": { "name": "Great Northern Highway", "status": "approved", "network": "WA" },
-            "geometry": { "type": "LineString", "coordinates": [[115.86,-31.95],[116.0,-31.5],[116.2,-30.5],[117.0,-28.0],[118.0,-26.0],[119.0,-24.0],[120.0,-22.0],[121.0,-20.5],[122.0,-18.5],[123.0,-17.0],[124.0,-16.5],[125.5,-16.0],[126.5,-15.8]] }
-          },
-          {
-            "type": "Feature",
-            "properties": { "name": "North West Coastal Highway", "status": "approved", "network": "WA" },
-            "geometry": { "type": "LineString", "coordinates": [[114.6,-28.8],[115.0,-27.5],[116.0,-26.0],[117.0,-24.5],[118.0,-23.0],[118.6,-20.7],[119.5,-20.5],[120.5,-20.3]] }
-          },
-          {
-            "type": "Feature",
-            "properties": { "name": "Great Eastern Highway", "status": "approved", "network": "WA" },
-            "geometry": { "type": "LineString", "coordinates": [[115.86,-31.95],[116.5,-31.8],[117.5,-31.7],[118.5,-31.6],[119.5,-31.5],[120.5,-31.4],[121.5,-30.8],[122.5,-30.7],[123.5,-30.6]] }
-          },
-          {
-            "type": "Feature",
-            "properties": { "name": "Eyre Highway", "status": "approved", "network": "WA/SA" },
-            "geometry": { "type": "LineString", "coordinates": [[121.9,-32.1],[124.0,-32.0],[126.0,-32.0],[128.0,-31.9],[130.0,-31.8],[132.0,-31.5],[134.0,-32.0],[135.8,-32.5],[137.5,-34.0],[138.6,-34.9]] }
-          },
-          // NHVR / Eastern major corridors (B-double / Road Train sections)
-          {
-            "type": "Feature",
-            "properties": { "name": "Newell Highway", "status": "approved", "network": "NHVR" },
-            "geometry": { "type": "LineString", "coordinates": [[146.9,-36.1],[146.5,-35.5],[146.0,-34.5],[145.8,-33.5],[145.5,-32.5],[145.5,-31.5],[146.0,-30.5],[146.5,-29.5],[147.0,-28.5],[147.5,-27.5],[148.0,-26.5],[148.5,-25.5],[149.0,-24.5]] }
-          },
-          {
-            "type": "Feature",
-            "properties": { "name": "Hume Highway", "status": "approved", "network": "NHVR" },
-            "geometry": { "type": "LineString", "coordinates": [[144.96,-37.81],[145.5,-37.5],[146.0,-37.0],[146.5,-36.5],[147.0,-36.0],[147.5,-35.5],[148.0,-35.0],[149.0,-34.5],[150.5,-34.0],[151.2,-33.9]] }
-          },
-          {
-            "type": "Feature",
-            "properties": { "name": "Pacific Highway", "status": "approved", "network": "NHVR" },
-            "geometry": { "type": "LineString", "coordinates": [[151.21,-33.87],[152.0,-32.5],[153.0,-31.0],[153.4,-30.0],[153.1,-28.5],[153.0,-27.5],[153.0,-26.5],[153.1,-25.5]] }
-          },
-          {
-            "type": "Feature",
-            "properties": { "name": "Bruce Highway", "status": "approved", "network": "NHVR" },
-            "geometry": { "type": "LineString", "coordinates": [[153.03,-27.47],[152.8,-26.5],[152.5,-25.5],[151.5,-24.5],[150.5,-23.5],[149.0,-22.0],[147.5,-20.5],[146.8,-19.3]] }
-          },
-          {
-            "type": "Feature",
-            "properties": { "name": "Warrego Highway", "status": "approved", "network": "NHVR" },
-            "geometry": { "type": "LineString", "coordinates": [[153.03,-27.47],[152.0,-27.6],[151.0,-27.5],[150.0,-27.4],[149.0,-27.3],[148.0,-27.2],[147.0,-27.1],[146.0,-26.5],[145.0,-26.0]] }
-          },
-          {
-            "type": "Feature",
-            "properties": { "name": "Sturt Highway", "status": "approved", "network": "NHVR" },
-            "geometry": { "type": "LineString", "coordinates": [[138.6,-34.9],[140.0,-34.5],[141.5,-34.2],[143.0,-34.0],[144.5,-34.2],[146.0,-34.5],[147.5,-34.8],[149.0,-35.0]] }
-          }
-        ]
-      };
-      map.addSource('approved-networks', { type: 'geojson', data: approvedNetworks });
-      map.addLayer({
-        id: 'approved-lines',
-        type: 'line',
-        source: 'approved-networks',
-        paint: {
-          'line-color': '#22c55e',
-          'line-width': 4,
-          'line-opacity': 0.85
-        }
-      });
-    }
-
     function drawRoute(coords) {
       if (map.getSource('route')) {
         map.getSource('route').setData({
@@ -1176,7 +1133,7 @@ header h1 { flex: 1 1 180px; }
       verifiedLocationMarkers.forEach(marker=>{
         const visible=Boolean(show[marker._category]);
         if(visible) marker.addTo(map); else marker.remove();
-        const icon=marker.getElement().querySelector('.verified-map-icon');
+        const icon=marker.getElement();
         if(icon) {
           icon.style.fontSize=zoom<6?'9px':zoom<9?'13px':'19px';
           icon.style.opacity=zoom<6?'0.65':'1';
@@ -1304,7 +1261,7 @@ header h1 { flex: 1 1 180px; }
       byId('adminSignOut').addEventListener('click', () => {
         adminToken=null; isCreator=false; choosingLocation=false; finishMarkerEdit(false); loadVerifiedLocations(); byId('adminTools').hidden=true;
         byId('adminLogin').hidden=false; byId('locationForm').hidden=true;
-        adminRows=[]; adminMsg('Signed out.');
+        adminMsg('Signed out.');
       });
       byId('pickLocation').addEventListener('click', () => {
         finishMarkerEdit(false); choosingLocation=true; byId('locationId').value='';
