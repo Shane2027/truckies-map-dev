@@ -1221,12 +1221,18 @@ header h1 { flex: 1 1 180px; }
               });
               box.appendChild(directions);
             }
-          const marker = new maplibregl.Marker({element:el})
+          if (adminToken) {
+            const edit = document.createElement('button'); edit.type='button'; edit.textContent='Edit / Move';
+            edit.addEventListener('click',()=>openLocationEditor(item)); box.appendChild(edit);
+          }
+          const marker = new maplibregl.Marker({element:el,draggable:false})
             .setLngLat([lon,lat])
             .setPopup(new maplibregl.Popup().setDOMContent(box))
             .addTo(map);
+          marker._category=item.category;
           verifiedLocationMarkers.push(marker);
         });
+        filterVerifiedMarkers();
         info.textContent = 'Loaded ' + verifiedLocationMarkers.length + ' verified locations from Supabase.';
       } catch (error) {
         console.error('Verified locations unavailable:', error);
@@ -1293,7 +1299,7 @@ header h1 { flex: 1 1 180px; }
         if (!adminToken) return;
         choosingLocation=false;
         byId('locationForm').hidden=false;
-        for (const [field,value] of Object.entries({locationId:row.id,locName:row.name,locCategory:row.category,locLat:row.latitude,locLon:row.longitude,locState:row.state||'QLD',locSource:row.source_url||'',locNotes:row.notes||'',locStatus:row.status})) byId(field).value=value;
+        for (const [field,value] of Object.entries({locationId:row.id,locName:row.name,locCategory:row.category,locLat:row.latitude,locLon:row.longitude,locState:row.state||'QLD',locSource:row.source_url||'',locNotes:(row.notes||'').replace(/^(Driver verified\. |Officially verified\. )/i,''),locStatus:row.status})) byId(field).value=value;
         byId('locVerifyType').value=(row.notes||'').startsWith('Officially verified.')?'officially_verified':(row.notes||'').startsWith('Driver verified.')?'driver_verified':'unverified';
         if (movingMarker) { movingMarker.remove(); movingMarker=null; }
         originalCoords=[Number(row.longitude),Number(row.latitude)];
