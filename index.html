@@ -106,23 +106,12 @@ header h1 { flex: 1 1 180px; }
         <input type="checkbox" id="showRoadhouses" checked onchange="toggleMarkers()"> Show Roadhouses
       </label>
       <label style="display:flex;align-items:center;gap:8px;margin-top:6px;">
-        <input type="checkbox" id="showBypasses" checked onchange="toggleBypasses()"> Show HV Bypasses
-      </label>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;">
         <input type="checkbox" id="showTruckParks" checked onchange="toggleTruckParks()"> Show Truck Parks
       </label>
     </div>
     <button onclick="planRoute()">Plan Approved Route</button>
     <button class="secondary" id="startNavBtn" onclick="startNavigation()" style="display:none;margin-top:6px;">Start Now</button>
-    <button class="secondary" id="addBtn" onclick="toggleAddMode('temp')">Add Temp BBQ</button>
-    <button class="secondary" id="addFixedBtn" onclick="toggleAddMode('fixed')">Add Fixed BBQ</button>
-    <button class="secondary" id="addFlashBtn" onclick="toggleAddFlash()">Add Flash for Cash</button>
-    <button class="secondary" id="addBypassBtn" onclick="toggleAddBypass()">Add Bypass</button>
-    <button class="secondary" id="addAmenityBtn" onclick="toggleAddAmenity()">Add Roadhouse</button>
-    <button class="secondary" id="addTruckParkBtn" onclick="toggleAddTruckPark()">Add Truck Park</button>
-    <button class="secondary" id="addHookupBtn" onclick="toggleAddHookup()">Add Hookup</button>
     <button class="secondary" onclick="showMyLocation()">My Location</button>
-    <div style="margin-top:8px;font-size:12px;color:#94a3b8;">Controller mode: click any marker popup to Delete or Move</div>
     <div class="legend">
       <div><span style="background:#3b82f6"></span> Planned Route</div>
       <div>🍖 BBQ (Hot/Cold)</div>
@@ -130,8 +119,27 @@ header h1 { flex: 1 1 180px; }
     </div>
     <div id="directionsPanel" style="display:none;margin-top:12px;max-height:220px;overflow:auto;background:#1e293b;border-radius:8px;padding:10px;font-size:12px;"></div>
 
+      
+      <section id="publicSubmitArea" style="margin-top:14px;border-top:1px solid #475569;padding-top:12px">
+        <h2>Suggest a location</h2>
+        <p style="font-size:12px;line-height:1.5">Anyone can submit a location. Shane reviews every suggestion before it appears publicly.</p>
+        <button type="button" id="publicPick">Submit a location</button>
+        <form id="publicForm" hidden>
+          <label for="pubName">Name</label><input id="pubName" required minlength="3" maxlength="160">
+          <label for="pubCategory">Type</label><select id="pubCategory"><option value="inspection_station">Inspection station</option><option value="roadhouse">Roadhouse</option><option value="truck_parking">Truck parking bay</option><option value="road_train_assembly">Road train assembly area</option></select>
+          <label for="pubLat">Latitude</label><input id="pubLat" type="number" min="-90" max="90" step="any" required>
+          <label for="pubLon">Longitude</label><input id="pubLon" type="number" min="-180" max="180" step="any" required>
+          <label for="pubState">State</label><select id="pubState"><option>QLD</option><option>NSW</option><option>VIC</option><option>SA</option><option>WA</option><option>NT</option><option>TAS</option><option>ACT</option></select>
+          <label for="pubNotes">Driver notes</label><input id="pubNotes" maxlength="500" placeholder="Access, facilities, or firsthand experience">
+          <label for="pubSource">Source URL (optional)</label><input id="pubSource" type="url" placeholder="https://...">
+          <button type="submit">Send for approval</button>
+          <button type="button" class="secondary" id="publicCancel">Cancel</button>
+        </form>
+        <p id="publicMessage" role="status" aria-live="polite" style="font-size:12px;margin-top:8px"></p>
+      </section>
+
       <section id="adminArea" style="margin-top:18px;border-top:1px solid #475569;padding-top:12px">
-        <h2>Location administration</h2>
+        <h2>Shane: location administration</h2>
         <form id="adminLogin">
           <label for="adminEmail">Supabase Auth email</label><input id="adminEmail" type="email" autocomplete="username" required>
           <label for="adminPassword">Password</label><input id="adminPassword" type="password" autocomplete="current-password" required>
@@ -155,6 +163,9 @@ header h1 { flex: 1 1 180px; }
             <button type="button" id="cancelLocation" class="secondary">Cancel</button>
           </form>
           <button type="button" id="refreshAdmin" class="secondary">Refresh saved locations</button>
+          <h2 style="margin-top:16px">Pending submissions</h2>
+          <button type="button" id="refreshQueue" class="secondary">Refresh approval queue</button>
+          <div id="submissionQueue" style="font-size:12px;margin-top:8px"></div>
           <div id="adminList" style="font-size:12px;margin-top:8px"></div>
         </div>
         <p id="adminMessage" role="status" aria-live="polite" style="font-size:12px;margin-top:8px"></p>
@@ -654,14 +665,7 @@ header h1 { flex: 1 1 180px; }
     };
 
     // Major heavy vehicle bypasses (from OSM / known routes)
-    const hvBypasses = [
-      { name: "Coffs Harbour Bypass (Pacific Hwy)", coords: [[153.12, -30.30], [153.10, -30.28], [153.08, -30.25]], note: "New bypass — most DG allowed except Class 1 / 2.1" },
-      { name: "Toowoomba Bypass (Warrego Hwy)", coords: [[151.90, -27.55], [151.85, -27.50], [151.80, -27.48]], note: "Toowoomba Bypass — preferred HV route" },
-      { name: "Ballarat Bypass (Western Hwy)", coords: [[143.85, -37.56], [143.80, -37.55]], note: "Western Highway bypass" },
-      { name: "Bendigo Bypass (Calder Hwy)", coords: [[144.28, -36.76], [144.25, -36.74]], note: "Calder Highway bypass" },
-      { name: "Shepparton Bypass (Goulburn Valley Hwy)", coords: [[145.40, -36.38], [145.38, -36.36]], note: "Goulburn Valley Highway bypass" },
-      { name: "Albury Bypass (Hume Hwy)", coords: [[146.92, -36.08], [146.90, -36.06]], note: "Hume Highway bypass of Albury" }
-    ];
+    const hvBypasses = [];
 
     let bypassMarkers = [];
 
@@ -850,7 +854,7 @@ header h1 { flex: 1 1 180px; }
       const idx = hvBypasses.findIndex(b => b.name === name);
       if (idx >= 0) {
         hvBypasses.splice(idx, 1);
-        addBypasses();
+        // Bypass markers removed pending verification.
         document.getElementById('infoBar').textContent = 'Bypass deleted';
       }
     };
@@ -905,7 +909,7 @@ header h1 { flex: 1 1 180px; }
       // Re-add layers and markers after style load
       map.once('style.load', () => {
         addMarkers();
-        addBypasses();
+        // Bypass markers removed pending verification.
         if (window.currentRoute) drawRoute(window.currentRoute);
       });
     };
@@ -1315,6 +1319,7 @@ header h1 { flex: 1 1 180px; }
           byId('adminTools').hidden = false;
           adminMsg('Administrator signed in.');
           await refreshAdminLocations();
+          await refreshQueue();
         } catch(err) { adminMsg(err.message); }
       });
       byId('adminSignOut').addEventListener('click', () => {
@@ -1372,7 +1377,7 @@ header h1 { flex: 1 1 180px; }
         const latitude=Number(byId('locLat').value),longitude=Number(byId('locLon').value);
         if (!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180){adminMsg('Invalid coordinates.');return;}
         const status=byId('locStatus').value, source=byId('locSource').value.trim();
-        if(status==='verified'&&!source){adminMsg('Add a verification source before approving.');return;}
+        // Firsthand driver verification is allowed without a URL.
         const data={name:byId('locName').value.trim(),category:byId('locCategory').value,latitude,longitude,state:byId('locState').value,source_url:source||null,notes:byId('locNotes').value.trim()||null,status,verified_at:status==='verified'?new Date().toISOString():null};
         try {
           const id=byId('locationId').value;
@@ -1382,6 +1387,85 @@ header h1 { flex: 1 1 180px; }
           await refreshAdminLocations();await loadVerifiedLocations();
         } catch(err){adminMsg('Save failed: '+err.message);}
       });
+
+
+      // Public submissions are write-only: visitors cannot read or approve submissions.
+      let publicPicking = false;
+      const pubMsg = text => { byId('publicMessage').textContent=text; };
+      byId('publicPick').addEventListener('click',()=>{
+        publicPicking=true; choosingLocation=false;
+        byId('publicForm').reset();byId('publicForm').hidden=false;
+        pubMsg('Click the map to set coordinates, then complete the form.');
+      });
+      byId('publicCancel').addEventListener('click',()=>{
+        publicPicking=false;byId('publicForm').hidden=true;pubMsg('Cancelled.');
+      });
+      map.on('click',e=>{
+        if (!publicPicking) return;
+        publicPicking=false;
+        byId('pubLat').value=e.lngLat.lat.toFixed(6);
+        byId('pubLon').value=e.lngLat.lng.toFixed(6);
+        pubMsg('Location selected. Submit the details below.');
+      });
+      byId('publicForm').addEventListener('submit',async e=>{
+        e.preventDefault();
+        const lat=Number(byId('pubLat').value),lon=Number(byId('pubLon').value);
+        if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){pubMsg('Invalid coordinates.');return;}
+        const data={name:byId('pubName').value.trim(),category:byId('pubCategory').value,
+          latitude:lat,longitude:lon,state:byId('pubState').value,
+          notes:byId('pubNotes').value.trim()||null,source_url:byId('pubSource').value.trim()||null};
+        const btn=e.submitter; if(btn)btn.disabled=true;
+        try {
+          const res=await fetch(SUPABASE_URL+'/rest/v1/location_submissions',{
+            method:'POST',headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json',Prefer:'return=minimal'},
+            body:JSON.stringify(data)
+          });
+          if(!res.ok)throw new Error('Submission failed ('+res.status+').');
+          byId('publicForm').hidden=true;pubMsg('Thanks. Your location was submitted for Shane to review.');
+        } catch(err){pubMsg(err.message);} finally {if(btn)btn.disabled=false;}
+      });
+      // Approval is limited by Supabase RLS to Shane's authenticated user.
+      async function refreshQueue(){
+        if(!adminToken)return;
+        const list=byId('submissionQueue');list.replaceChildren();
+        try {
+          const rows=await adminRequest('location_submissions?select=*&status=eq.pending&order=created_at.asc&limit=100');
+          if(!rows.length){list.textContent='No pending submissions.';return;}
+          rows.forEach(row=>{
+            const card=document.createElement('div');card.style.cssText='padding:10px 0;border-bottom:1px solid #475569';
+            const text=document.createElement('div');
+            text.textContent=[row.name,row.category,row.state,Number(row.latitude).toFixed(5)+', '+Number(row.longitude).toFixed(5),row.notes||''].filter(Boolean).join(' | ');
+            card.appendChild(text);
+            const jump=document.createElement('button');jump.type='button';jump.className='secondary';jump.textContent='View on map';
+            jump.addEventListener('click',()=>map.flyTo({center:[row.longitude,row.latitude],zoom:16}));
+            const approve=document.createElement('button');approve.type='button';approve.textContent='Approve';
+            approve.addEventListener('click',async()=>{
+              if(!confirm('Approve '+row.name+' for public display?'))return;
+              approve.disabled=true;
+              try {
+                const type=confirm('Officially verified? OK = official; Cancel = driver verified.');
+                const prefix=type?'Officially verified. ':'Driver verified. ';
+                const record={name:row.name,category:row.category,latitude:row.latitude,longitude:row.longitude,
+                  state:row.state,source_url:row.source_url,notes:prefix+(row.notes||''),status:'verified',verified_at:new Date().toISOString()};
+                // Insert first. If marking the submission approved fails, report the partial completion.
+                await adminRequest('locations','POST',record);
+                try {await adminRequest('location_submissions?id=eq.'+encodeURIComponent(row.id),'PATCH',{status:'approved'});}
+                catch(e){throw new Error('Location published, but queue update failed. Check for duplicates before retrying. '+e.message);}
+                adminMsg('Approved and published '+row.name);
+                await refreshQueue();await refreshAdminLocations();await loadVerifiedLocations();
+              }catch(err){adminMsg('Approval failed: '+err.message);approve.disabled=false;}
+            });
+            const reject=document.createElement('button');reject.type='button';reject.className='secondary';reject.textContent='Reject';
+            reject.addEventListener('click',async()=>{
+              if(!confirm('Reject '+row.name+'?'))return;
+              try {await adminRequest('location_submissions?id=eq.'+encodeURIComponent(row.id),'PATCH',{status:'rejected'});await refreshQueue();}
+              catch(err){adminMsg('Reject failed: '+err.message);}
+            });
+            card.append(jump,approve,reject);list.appendChild(card);
+          });
+        }catch(err){adminMsg('Queue unavailable: '+err.message);}
+      }
+      byId('refreshQueue').addEventListener('click',refreshQueue);
 
     map.on('load', () => {
       addMarkers();
