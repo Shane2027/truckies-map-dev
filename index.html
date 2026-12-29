@@ -130,7 +130,8 @@ header h1 { flex: 1 1 180px; }
     <div id="directionsPanel" style="display:none;margin-top:12px;max-height:220px;overflow:auto;background:#1e293b;border-radius:8px;padding:10px;font-size:12px;"></div>
 
       
-      <section id="publicSubmitArea" style="margin-top:14px;border-top:1px solid #475569;padding-top:12px">
+      <section id="roadReports" style="margin-top:14px;border-top:1px solid #475569;padding-top:12px"><details><summary style="cursor:pointer;font-weight:700">⚠️ Temporary Road Reports (24 hours)</summary><label style="display:flex;gap:8px;align-items:center"><input id="showRoadReports" type="checkbox" checked style="width:18px"> Show reports</label><button type="button" class="secondary" id="refreshRoadReports">Refresh reports</button><p id="roadReportStatus" role="status" style="font-size:12px">Loading reports…</p><div id="adminReportFormArea" hidden><h2>Add road condition (administrator)</h2><button type="button" id="pickRoadReport">📍 Select on map</button><form id="roadReportForm"><label for="roadReportType">Type</label><select id="roadReportType"><option value="roadworks">Roadworks</option><option value="breakdown">Broken-down vehicle</option><option value="road_hazard">Road hazard</option><option value="road_closure">Road closure</option><option value="parking_restriction">Temporary parking restriction</option></select><label for="roadReportLat">Latitude</label><input id="roadReportLat" type="number" step="any" min="-90" max="90" required><label for="roadReportLon">Longitude</label><input id="roadReportLon" type="number" step="any" min="-180" max="180" required><label for="roadReportNotes">Notes</label><input id="roadReportNotes" maxlength="500"><button type="submit">Publish for 24 hours</button></form></div></details></section>
+<section id="publicSubmitArea" style="margin-top:14px;border-top:1px solid #475569;padding-top:12px">
         <h2>Suggest a location</h2>
         <p style="font-size:12px;line-height:1.5">Anyone can submit a location. Shane reviews every suggestion before it appears publicly.</p>
         <label for="quickAddType">Add location type</label>
@@ -1250,7 +1251,7 @@ header h1 { flex: 1 1 180px; }
           const data = await res.json();
           byId('adminPassword').value = '';
           if (!res.ok || !data.access_token || data.user?.id !== ADMIN_UID) throw new Error('Login failed or account is not an administrator.');
-          adminToken = data.access_token; isCreator=true;
+          adminToken = data.access_token; isCreator=true; document.getElementById('adminReportFormArea').hidden=false;
           byId('adminLogin').hidden = true;
           byId('adminTools').hidden = false;
           adminMsg('Administrator signed in.');
@@ -1259,7 +1260,7 @@ header h1 { flex: 1 1 180px; }
         } catch(err) { adminMsg(err.message); }
       });
       byId('adminSignOut').addEventListener('click', () => {
-        adminToken=null; isCreator=false; choosingLocation=false; finishMarkerEdit(false); loadVerifiedLocations(); byId('adminTools').hidden=true;
+        adminToken=null; isCreator=false; document.getElementById('adminReportFormArea').hidden=true; choosingLocation=false; finishMarkerEdit(false); loadVerifiedLocations(); byId('adminTools').hidden=true;
         byId('adminLogin').hidden=false; byId('locationForm').hidden=true;
         adminMsg('Signed out.');
       });
@@ -1400,11 +1401,55 @@ header h1 { flex: 1 1 180px; }
       }
       byId('refreshQueue').addEventListener('click',refreshQueue);
 
-    map.on('load', () => {
+    
+// Temporary road conditions. Never displays live enforcement activity.
+let roadReportMarkers=[],roadReportPick=false;
+const reportIcons={roadworks:'🚧',breakdown:'🚛',road_hazard:'⚠️',road_closure:'⛔',parking_restriction:'🅿️'};
+async function refreshRoadReports(){
+  const status=document.getElementById('roadReportStatus');
+  try{
+    const now=new Date().toISOString();
+    const url=SUPABASE_URL+'/rest/v1/road_reports?select=id,category,latitude,longitude,notes,expires_at&expires_at=gt.'+encodeURIComponent(now)+'&order=expires_at.asc&limit=1000';
+    const response=await fetch(url,{headers:{apikey:SUPABASE_PUBLISHABLE_KEY,Accept:'application/json'}});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    const rows=await response.json();
+    roadReportMarkers.forEach(m=>m.remove());roadReportMarkers=[];
+    for(const r of rows){
+      const lat=Number(r.latitude),lon=Number(r.longitude);
+      if(!Number.isFinite(lat)||!Number.isFinite(lon)||!reportIcons[r.category]||new Date(r.expires_at)<=new Date())continue;
+      const el=document.createElement('div');el.textContent=reportIcons[r.category];el.style.cssText='font-size:20px;cursor:pointer';
+      const box=document.createElement('div');box.style.color='#111827';
+      const title=document.createElement('strong');title.textContent=r.category.replaceAll('_',' ');box.append(title);
+      const notes=document.createElement('p');notes.textContent=r.notes||'Reported road condition';box.append(notes);
+      const expiry=document.createElement('small');expiry.textContent='Expires '+new Date(r.expires_at).toLocaleString();box.append(expiry);
+      const marker=new maplibregl.Marker({element:el}).setLngLat([lon,lat]).setPopup(new maplibregl.Popup().setDOMContent(box));
+      roadReportMarkers.push(marker);
+    }
+    filterRoadReports();status.textContent=roadReportMarkers.length+' active road reports';
+  }catch(err){status.textContent='Reports unavailable: '+err.message;}
+}
+function filterRoadReports(){const show=document.getElementById('showRoadReports').checked;for(const m of roadReportMarkers){if(show)m.addTo(map);else m.remove();}}
+document.getElementById('showRoadReports').addEventListener('change',filterRoadReports);
+document.getElementById('refreshRoadReports').addEventListener('click',refreshRoadReports);
+document.getElementById('pickRoadReport').addEventListener('click',()=>{roadReportPick=true;document.getElementById('roadReportStatus').textContent='Click the map to select a road condition.';});
+map.on('click',e=>{if(!roadReportPick)return;roadReportPick=false;document.getElementById('roadReportLat').value=e.lngLat.lat.toFixed(6);document.getElementById('roadReportLon').value=e.lngLat.lng.toFixed(6);});
+document.getElementById('roadReportForm').addEventListener('submit',async e=>{
+ e.preventDefault();const status=document.getElementById('roadReportStatus');
+ if(!adminToken){status.textContent='Administrator sign-in required.';return;}
+ const lat=Number(document.getElementById('roadReportLat').value),lon=Number(document.getElementById('roadReportLon').value);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){status.textContent='Invalid coordinates.';return;}
+ const btn=e.submitter;if(btn)btn.disabled=true;
+ try{await adminRequest('road_reports','POST',{category:document.getElementById('roadReportType').value,latitude:lat,longitude:lon,notes:document.getElementById('roadReportNotes').value.trim()||null});document.getElementById('roadReportForm').reset();await refreshRoadReports();status.textContent='Road condition published for 24 hours.';}
+ catch(err){status.textContent='Could not save: '+err.message;}finally{if(btn)btn.disabled=false;}
+});
+
+map.on('load', () => {
       addMarkers();
       addTruckParks();
       addHookups();
       loadVerifiedLocations();
+      refreshRoadReports();
+      setInterval(refreshRoadReports,60000);
     });
   </script>
 </body>
