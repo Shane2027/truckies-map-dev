@@ -1648,7 +1648,14 @@ map.on('load', () => {
       try{
         const files=(await hvListFiles(state+'/'+selectedFolder,signal)).filter(f=>state==='QLD'?(/\.geojson$/i.test(f.name)&&!/conditional|restricted|review|asset|point|polygon/i.test(f.name)):/approved/i.test(f.name));
         if(!files.length)throw Error('No approved GeoJSON files found in this folder.');
-        if(files.length>12)throw Error('Too many files in this network; optimise into map tiles.');
+          files.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+        // Large VIC networks are split into 20-21 parts. Allow them with an explicit
+          // warning, while retaining sequential worker loading and cancellation.
+          if(files.length>24)throw Error('More than 24 files: vector tiles required for safe loading.');
+          if(files.length>12){
+            hvStatus.textContent='Large network: '+files.length+' parts. Loading may be slow on mobile.';
+            if(!confirm('This network contains '+files.length+' files and may use substantial memory. Load it now?'))return;
+          }
         let completed=0;
         for(let i=0;i<files.length;i++){
           if(signal.aborted||generation!==hvGeneration)return;
