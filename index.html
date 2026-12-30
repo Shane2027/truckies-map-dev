@@ -1543,7 +1543,7 @@ async function memberAuth(action){
  try{const r=await fetch(SUPABASE_URL+endpoint,{method:'POST',headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({email,password})});const data=await r.json();
  if(!r.ok)throw Error(data.msg||data.error_description||data.message||'Authentication failed');
  document.getElementById('memberPassword').value='';
- if(data.access_token){memberAccessToken=data.access_token;document.getElementById('memberButton').textContent='👤 Account';document.getElementById('memberSignOut').hidden=false;memberMessage.textContent='Signed in.';await updateMembershipStatus(data.access_token,data.user?.id);if(data.user?.id===ADMIN_UID){
+ if(data.access_token){memberAccessToken=data.access_token;document.getElementById('memberButton').textContent='👤 Account';document.getElementById('memberSignOut').hidden=false;memberMessage.textContent='Signed in.';if(memberDialog.open)memberDialog.close();await updateMembershipStatus(data.access_token,data.user?.id);if(data.user?.id===ADMIN_UID){
       adminToken=data.access_token;isCreator=true;
       document.getElementById('adminArea').hidden=false;
       document.getElementById('adminTools').hidden=false;
