@@ -184,11 +184,11 @@ header h1 { flex: 1 1 180px; }
 <a href="https://www.transport.tas.gov.au/road/vehicles/heavy_vehicles" target="_blank" rel="noopener noreferrer">Tasmania heavy vehicles</a>
 <label for="networkState">State / territory</label><select id="networkState"><option>QLD</option><option>NSW</option><option>VIC</option><option>SA</option><option>WA</option><option>NT</option><option>TAS</option><option>ACT</option></select>
 <label for="networkType">Network / vehicle class</label><select id="networkType"><option value="B23">B-double 23m (B23)</option><option value="B25_26">B-double 25/26m</option><option value="RT1">Road train type 1</option><option value="RT2">Road train type 2</option><option value="HML">Higher Mass Limits</option><option value="1TMT">1-Tonne Mass Transfer</option><option value="PBS">PBS</option><option value="OTHER">Other / custom</option></select>
-<label for="networkGeoJSON">Preview one small GeoJSON file (road lines)</label><input id="networkGeoJSON" type="file" accept=".geojson,.json,application/json">
-<button type="button" id="addNetworkFiles">Preview selected network</button>
-<div id="networkLayers" style="margin-top:8px"></div>
-<button type="button" class="secondary" id="clearNetwork">Clear network preview</button>
-<p id="networkStatus" role="status" aria-live="polite">No network loaded. Safety mode: one file at a time, 8 MB / 20,000 features maximum. Files are not saved.</p>
+  <button type="button" id="loadHostedNetwork">Load selected network from Supabase</button>
+  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="hostedNetworkVisible" checked style="width:18px"> Show network overlay</label>
+  <button type="button" class="secondary" id="clearNetwork">Unload network</button>
+  <p id="networkStatus" role="status" aria-live="polite">Select QLD and a network, then load. Files remain safely hosted in Supabase.</p>
+  <div id="networkLayers"></div>
 <p>Advisory overlays only. Plan Route still uses ordinary routing and does not validate heavy-vehicle access.</p>
 </details>
     <button class="secondary" id="startNavBtn" onclick="startNavigation()" style="display:none;margin-top:6px;">Start Now</button>
@@ -1590,53 +1590,75 @@ map.on('load', () => {
       setInterval(refreshRoadReports,60000);
     });
   
-  // Memory-safe network preview: only one active overlay, with hard limits.
-  let hvActive=null;
-  const hvStatus=document.getElementById('networkStatus');
-  const hvList=document.getElementById('networkLayers');
-  const hvFileInput=document.getElementById('networkGeoJSON');
-  const hvButton=document.getElementById('addNetworkFiles');
-  function hvKey(){return document.getElementById('networkState').value+' / '+document.getElementById('networkType').value;}
-  function hvUnload(){
-    if(map.getLayer('hv-preview'))map.removeLayer('hv-preview');
-    if(map.getSource('hv-preview'))map.removeSource('hv-preview');
-    hvActive=null;hvList.replaceChildren();
-  }
-  function hvDisplay(){
-    if(!hvActive||!map.isStyleLoaded())return;
-    if(map.getLayer('hv-preview'))map.removeLayer('hv-preview');
-    if(map.getSource('hv-preview'))map.removeSource('hv-preview');
-    map.addSource('hv-preview',{type:'geojson',data:hvActive.data});
-    map.addLayer({id:'hv-preview',type:'line',source:'hv-preview',paint:{'line-color':'#a855f7','line-width':2,'line-opacity':0.8}});
-  }
-  map.on('style.load',hvDisplay);
-  document.getElementById('clearNetwork').addEventListener('click',()=>{hvUnload();hvFileInput.value='';hvStatus.textContent='Network preview cleared.'});
-  hvButton.addEventListener('click',async()=>{
-    const files=[...hvFileInput.files];
-    if(!files.length){hvStatus.textContent='Choose a GeoJSON file first.';return;}
-    if(files.length!==1){hvStatus.textContent='Safety limit: load ONE file at a time. Previous overlay will be replaced.';return;}
-    const file=files[0];
-    if(file.size>8000000){hvStatus.textContent='File too large for safe preview (8 MB maximum). Use a smaller or simplified GeoJSON.';return;}
-    hvButton.disabled=true;hvStatus.textContent='Checking file…';
-    try{
-      const json=JSON.parse(await file.text());
-      const features=json.type==='FeatureCollection'?json.features:json.type==='Feature'?[json]:[];
-      if(!Array.isArray(features)||features.length>20000)throw Error('File exceeds 20,000 features. Split or simplify it.');
-      const lines=features.filter(f=>f&&f.geometry&&['LineString','MultiLineString'].includes(f.geometry.type)&&(!f.properties?.access_code||f.properties.access_code==='Approved'));
-      if(!lines.length)throw Error('No approved road lines found.');
-      // Free the previous overlay before creating the next one.
-      hvUnload();
-      hvActive={data:{type:'FeatureCollection',features:lines}};
-      hvDisplay();
-      const label=document.createElement('label');label.style.cssText='display:flex;gap:8px;align-items:center';
-      const check=document.createElement('input');check.type='checkbox';check.checked=true;check.style.width='18px';
-      check.addEventListener('change',()=>{if(map.getLayer('hv-preview'))map.setLayoutProperty('hv-preview','visibility',check.checked?'visible':'none')});
-      const name=document.createElement('span');name.textContent=hvKey()+' | '+file.name+' ('+lines.length.toLocaleString()+' segments)';
-      label.append(check,name);hvList.append(label);
-      hvStatus.textContent='Preview loaded. Only this network is in memory. Files are NOT saved to GitHub or Supabase.';
-    }catch(err){hvStatus.textContent='Import stopped: '+err.message;}
-    finally{hvFileInput.value='';hvButton.disabled=false;}
-  });
+    // Hosted network loader. One state/class at a time, sequential files, abort on switch.
+    const hvStatus=document.getElementById('networkStatus');
+    const hvButton=document.getElementById('loadHostedNetwork');
+    const hvVisible=document.getElementById('hostedNetworkVisible');
+    const hvList=document.getElementById('networkLayers');
+    const HV_BUCKET='heavy-vehicle-networks';
+    const HV_STORAGE=SUPABASE_URL+'/storage/v1';
+    const HV_DIRS={B23:'b23',B25_26:'B25-B26',RT1:'RT1',RT2:'RT2',HML:'HML','1TMT':'1TMT'};
+    let hvSources=[],hvAbort=null,hvGeneration=0,hvLoaded=null;
+    function hvUnload(){
+      hvGeneration++;
+      if(hvAbort)hvAbort.abort();hvAbort=null;
+      for(const id of hvSources){if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id)}
+      hvSources=[];hvLoaded=null;hvList.replaceChildren();
+    }
+    function hvVisibility(){for(const id of hvSources)if(map.getLayer(id))map.setLayoutProperty(id,'visibility',hvVisible.checked?'visible':'none')}
+    hvVisible.addEventListener('change',hvVisibility);
+    document.getElementById('clearNetwork').addEventListener('click',()=>{hvUnload();hvStatus.textContent='Network unloaded. Hosted files are safe in Supabase.'});
+    async function hvListFiles(dir,signal){
+      const r=await fetch(HV_STORAGE+'/object/list/'+HV_BUCKET,{method:'POST',signal,
+        headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify({prefix:dir+'/',limit:100,offset:0,sortBy:{column:'name',order:'asc'}})});
+      if(!r.ok)throw Error('Cannot list storage files (HTTP '+r.status+'). Check the Storage read policy.');
+      const files=await r.json();
+      return files.filter(f=>f.name&&/\.geojson$/i.test(f.name)&&!f.name.includes('/')).map(f=>({name:f.name,path:dir+'/'+f.name}));
+    }
+    async function hvLoad(){
+      const state=document.getElementById('networkState').value;
+      const type=document.getElementById('networkType').value;
+      const folder=HV_DIRS[type];
+      if(state!=='QLD'||!folder){hvStatus.textContent='Hosted automatic loading is currently configured for the six Queensland networks only.';return;}
+      hvUnload();const generation=hvGeneration;
+      hvAbort=new AbortController();const signal=hvAbort.signal;
+      hvButton.disabled=true;hvStatus.textContent='Finding '+state+' / '+folder+' files…';
+      try{
+        const files=await hvListFiles(state+'/'+folder,signal);
+        if(!files.length)throw Error('No GeoJSON files found in '+state+'/'+folder+'. Check folder spelling.');
+        if(files.length>12)throw Error('Too many files. Split this network into smaller batches.');
+        let total=0;
+        for(let i=0;i<files.length;i++){
+          if(signal.aborted||generation!==hvGeneration)return;
+          const f=files[i];hvStatus.textContent='Loading '+(i+1)+' of '+files.length+': '+f.name;
+          const url=HV_STORAGE+'/object/public/'+HV_BUCKET+'/'+f.path.split('/').map(encodeURIComponent).join('/');
+          const response=await fetch(url,{signal});
+          if(!response.ok)throw Error(f.name+' returned HTTP '+response.status);
+          const size=Number(response.headers.get('content-length')||0);
+          if(size>12000000)throw Error(f.name+' exceeds 12 MB safe browser limit. Optimise it first.');
+          const text=await response.text();
+          if(text.length>12000000)throw Error(f.name+' exceeds 12 MB safe browser limit.');
+          const json=JSON.parse(text);
+          const features=json.type==='FeatureCollection'?json.features:json.type==='Feature'?[json]:[];
+          if(!Array.isArray(features)||features.length>20000)throw Error(f.name+' exceeds 20,000 features. Optimise it first.');
+          const lines=features.filter(x=>x&&x.geometry&&['LineString','MultiLineString'].includes(x.geometry.type));
+          if(!lines.length)continue;
+          if(!map.isStyleLoaded())await new Promise(resolve=>map.once('style.load',resolve));
+          if(signal.aborted||generation!==hvGeneration)return;
+          const id='hv-hosted-'+i;
+          map.addSource(id,{type:'geojson',data:{type:'FeatureCollection',features:lines}});
+          map.addLayer({id,type:'line',source:id,layout:{visibility:hvVisible.checked?'visible':'none'},paint:{'line-color':'#a855f7','line-width':2,'line-opacity':0.8}});
+          hvSources.push(id);total+=lines.length;
+          await new Promise(resolve=>setTimeout(resolve,50));
+        }
+        hvLoaded={state,type};hvStatus.textContent='Loaded '+total.toLocaleString()+' advisory road segments from '+files.length+' hosted files. Files remain saved online.';
+      }catch(err){if(err.name!=='AbortError'){hvUnload();hvStatus.textContent='Network not loaded: '+err.message;}}
+      finally{hvButton.disabled=false;}
+    }
+    hvButton.addEventListener('click',hvLoad);
+    for(const id of ['networkState','networkType'])document.getElementById(id).addEventListener('change',()=>{hvUnload();hvStatus.textContent='Selection changed. Click Load selected network.'});
+    map.on('style.load',()=>{if(hvLoaded){hvUnload();hvStatus.textContent='Map style changed. Reload the selected hosted network.'}});
 // Update length for selected detailed profile; converter dolly requires manual length entry.
 document.getElementById('combo').addEventListener('change',e=>{
  const length=e.target.selectedOptions[0]?.dataset.length;
