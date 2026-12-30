@@ -95,7 +95,7 @@ header h1 { flex: 1 1 180px; }
 #memberDialog{position:fixed;inset:0;margin:auto;width:min(400px,calc(100vw - 28px));max-height:85vh;overflow:auto;background:#172337;color:#e2e8f0;border:1px solid #64748b;border-radius:14px;padding:20px;z-index:1000}
 #memberDialog::backdrop{background:#000a}#memberDialog h2{font-size:18px;margin:8px 0}#memberDialog p{font-size:13px;line-height:1.5;color:#cbd5e1;margin:8px 0}
 #memberDialog input{width:100%}.member-close{text-align:right}.member-close button{width:auto;margin:0;background:#334155;color:#fff}.member-actions{display:flex;gap:8px}.member-actions button{flex:1}
-</style>
+.membership-panel{margin-top:14px;border-top:1px solid #475569;padding-top:12px}.membership-panel h3{font-size:15px}.membership-options{display:grid;gap:7px;margin:10px 0}.membership-options>div{background:#24344a;border:1px solid #475569;border-radius:9px;padding:10px}.membership-options strong{display:block;color:#fbbf24}.membership-options small{display:block;color:#cbd5e1;margin-top:3px}#membershipTier{font-weight:700;color:#fbbf24!important}</style>
 </head>
 <body>
   <header>
@@ -104,7 +104,7 @@ header h1 { flex: 1 1 180px; }
     <button id="memberButton" type="button" class="secondary">👤 Sign in</button><span class="badge">PROTOTYPE</span>
   </header>
 
-  <dialog id="memberDialog" aria-labelledby="memberTitle"><form method="dialog" class="member-close"><button type="submit" aria-label="Close">✕</button></form><h2 id="memberTitle">🚛 Truckies Map Account</h2><p>Sign in or create an account. Paid membership features are coming later.</p><form id="memberForm"><label for="memberEmail">Email</label><input id="memberEmail" type="email" autocomplete="email" required><label for="memberPassword">Password</label><input id="memberPassword" type="password" minlength="6" autocomplete="current-password" required><div class="member-actions"><button type="submit" id="memberSignIn">Sign in</button><button type="button" class="secondary" id="memberSignUp">Create account</button></div></form><button type="button" class="secondary" id="memberSignOut" hidden>Sign out</button><p id="memberMessage" role="status" aria-live="polite"></p></dialog>
+  <dialog id="memberDialog" aria-labelledby="memberTitle"><form method="dialog" class="member-close"><button type="submit" aria-label="Close">✕</button></form><h2 id="memberTitle">🚛 Truckies Map Account</h2><p>Sign in or create an account. Free maps and reporting are available now. Premium routing is coming soon.</p><form id="memberForm"><label for="memberEmail">Email</label><input id="memberEmail" type="email" autocomplete="email" required><label for="memberPassword">Password</label><input id="memberPassword" type="password" minlength="6" autocomplete="current-password" required><div class="member-actions"><button type="submit" id="memberSignIn">Sign in</button><button type="button" class="secondary" id="memberSignUp">Create account</button></div></form><div id="membershipPanel" class="membership-panel"><h3>Membership</h3><p id="membershipTier">Guest: Free map access</p><div class="membership-options"><div><strong>Free</strong><small>Locations, road reports and basic routes</small></div><div><strong>Premium</strong><small>Advanced truck routing and navigation: coming soon</small></div><div><strong>Administrator</strong><small>Location approvals and marker management</small></div></div><button type="button" id="premiumInterest" class="secondary">Premium information</button><p id="premiumInfo" hidden>Premium subscriptions are not accepting payments yet. Vehicle-specific routing must be built and tested first.</p></div><button type="button" class="secondary" id="memberSignOut" hidden>Sign out</button><p id="memberMessage" role="status" aria-live="polite"></p></dialog>
 <div id="map"></div>
 
 
@@ -1530,13 +1530,13 @@ async function memberAuth(action){
  try{const r=await fetch(SUPABASE_URL+endpoint,{method:'POST',headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({email,password})});const data=await r.json();
  if(!r.ok)throw Error(data.msg||data.error_description||data.message||'Authentication failed');
  document.getElementById('memberPassword').value='';
- if(data.access_token){memberAccessToken=data.access_token;document.getElementById('memberButton').textContent='👤 Account';document.getElementById('memberSignOut').hidden=false;memberMessage.textContent='Signed in. Paid membership is not enabled yet.';}
+ if(data.access_token){memberAccessToken=data.access_token;document.getElementById('memberButton').textContent='👤 Account';document.getElementById('memberSignOut').hidden=false;memberMessage.textContent='Signed in.';await updateMembershipStatus(data.access_token,data.user?.id);}
  else memberMessage.textContent='Check your email to confirm your account, then sign in.';
  }catch(e){memberMessage.textContent=e.message;}
 }
 document.getElementById('memberForm').addEventListener('submit',e=>{e.preventDefault();memberAuth('signin')});
 document.getElementById('memberSignUp').addEventListener('click',()=>memberAuth('signup'));
-document.getElementById('memberSignOut').addEventListener('click',()=>{memberAccessToken=null;document.getElementById('memberButton').textContent='👤 Sign in';document.getElementById('memberSignOut').hidden=true;memberMessage.textContent='Signed out.'});
+document.getElementById('memberSignOut').addEventListener('click',()=>{memberAccessToken=null;document.getElementById('memberButton').textContent='👤 Sign in';document.getElementById('memberSignOut').hidden=true;membershipTier.textContent='Guest: Free map access';memberMessage.textContent='Signed out.'});
 
 map.on('load', () => {
       addMarkers();
