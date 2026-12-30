@@ -104,7 +104,7 @@ header h1 { flex: 1 1 180px; }
     <button id="memberButton" type="button" class="secondary">👤 Sign in</button><span class="badge">PROTOTYPE</span>
   </header>
 
-  <dialog id="memberDialog" aria-labelledby="memberTitle"><form method="dialog" class="member-close"><button type="submit" aria-label="Close">✕</button></form><h2 id="memberTitle">🚛 Truckies Map Account</h2><p>Sign in or create an account. Free maps and reporting are available now. Premium routing is coming soon.</p><form id="memberForm"><label for="memberEmail">Email</label><input id="memberEmail" type="email" autocomplete="email" required><label for="memberPassword">Password</label><input id="memberPassword" type="password" minlength="6" autocomplete="current-password" required><div class="member-actions"><button type="submit" id="memberSignIn">Sign in</button><button type="button" class="secondary" id="memberSignUp">Create account</button></div></form><div id="membershipPanel" class="membership-panel"><h3>Membership</h3><p id="membershipTier">Guest: Free map access</p><div class="membership-options"><div><strong>Free</strong><small>Locations, road reports and basic routes</small></div><div><strong>Premium</strong><small>Advanced truck routing and navigation: coming soon</small></div><div><strong>Administrator</strong><small>Location approvals and marker management</small></div></div><button type="button" id="premiumInterest" class="secondary">Premium information</button><p id="premiumInfo" hidden>Premium subscriptions are not accepting payments yet. Vehicle-specific routing must be built and tested first.</p></div><button type="button" class="secondary" id="memberSignOut" hidden>Sign out</button><p id="memberMessage" role="status" aria-live="polite"></p></dialog>
+  <dialog id="memberDialog" aria-labelledby="memberTitle"><form method="dialog" class="member-close"><button type="submit" aria-label="Close">✕</button></form><h2 id="memberTitle">🚛 Truckies Map Account</h2><p>Sign in or create an account. Free maps and reporting are available now. Premium routing is coming soon.</p><form id="memberForm"><label for="memberEmail">Email</label><input id="memberEmail" type="email" autocomplete="email" required><label for="memberPassword">Password</label><input id="memberPassword" type="password" minlength="6" autocomplete="current-password" required><div class="member-actions"><button type="submit" id="memberSignIn">Sign in</button><button type="button" class="secondary" id="memberSignUp">Create account</button></div></form><div id="membershipPanel" class="membership-panel"><h3>Membership</h3><p id="membershipTier">Guest: Free map access</p><details class="membership-options"><summary>View membership options</summary><div><strong>Free</strong><small>Locations, road reports and basic routes</small></div><div><strong>Premium</strong><small>Advanced truck routing and navigation: coming soon</small></div><div><strong>Administrator</strong><small>Location approvals and marker management</small></div></details><button type="button" id="premiumInterest" class="secondary">Premium information</button><p id="premiumInfo" hidden>Premium subscriptions are not accepting payments yet. Vehicle-specific routing must be built and tested first.</p></div><button type="button" class="secondary" id="memberSignOut" hidden>Sign out</button><p id="memberMessage" role="status" aria-live="polite"></p></dialog>
 <div id="map"></div>
 
 
@@ -1518,6 +1518,19 @@ for (const [field,menu,button] of [['start','startChoice','startUseLocation'],['
 }
 
 
+const membershipTier=document.getElementById('membershipTier');
+const premiumInfo=document.getElementById('premiumInfo');
+document.getElementById('premiumInterest').addEventListener('click',()=>{premiumInfo.hidden=!premiumInfo.hidden});
+async function updateMembershipStatus(token,userId){
+  membershipTier.textContent=userId===ADMIN_UID?'Administrator':'Free member';
+  if(!token||!userId||userId===ADMIN_UID)return;
+  try{
+    const response=await fetch(SUPABASE_URL+'/rest/v1/member_entitlements?select=plan,subscription_status,current_period_end&user_id=eq.'+encodeURIComponent(userId),{headers:{apikey:SUPABASE_PUBLISHABLE_KEY,Authorization:'Bearer '+token}});
+    if(!response.ok)return;
+    const rows=await response.json();const x=rows[0];
+    if(x&&x.plan==='premium'&&['active','trialing'].includes(x.subscription_status)&&(!x.current_period_end||Date.parse(x.current_period_end)>Date.now()))membershipTier.textContent='Premium member';
+  }catch(error){console.warn('Membership status unavailable',error)}
+}
 // Customer login is separate from Shane's administrator controls.
 let memberAccessToken=null;
 const memberDialog=document.getElementById('memberDialog'),memberMessage=document.getElementById('memberMessage');
