@@ -126,6 +126,22 @@ header h1 { flex: 1 1 180px; }
     <details id="vehicleProfile" style="margin-top:14px;border-top:1px solid #475569;padding-top:12px"><summary style="cursor:pointer;font-weight:700;padding:8px 0">🚛 Vehicle Profile</summary>
     <label for="combo">Combination Type</label>
     <select id="combo">
+<optgroup label="Detailed GML vehicle profiles">
+<option value="semi_single_tri" data-length="19">Prime mover semitrailer (single steer tri-drive) (19.0m)</option>
+<option value="semi_twin_tri" data-length="19">Prime mover semitrailer (twin steer tri-drive) (19.0m)</option>
+<option value="b23_gml" data-length="23">23m B Double (GML)</option>
+<option value="b26_gml" data-length="26">26m B Double (GML)</option>
+<option value="rt30_gml" data-length="30">30m Road Train (GML)</option>
+<option value="rt365_gml" data-length="36.5">36.5m Road Train (GML)</option>
+<option value="rt535_gml" data-length="53.5">53.5m Road Train (GML)</option>
+<option value="converter_dolly" data-length="">Road Train Converter Dolly (GML)</option>
+<option value="carrier23_gml" data-length="23">23m Vehicle Carrier (GML)</option>
+<option value="carrier25_gml" data-length="25">25m Vehicle Carrier (GML)</option>
+<option value="truck_dog23_gml" data-length="23">Rigid Truck and Dog (23m) (GML)</option>
+<option value="rigid_single_tri" data-length="12.5">Rigid truck (single steer tri-drive) (12.5m)</option>
+<option value="rigid_twin_tri" data-length="12.5">Rigid truck (twin steer tri-drive) (12.5m)</option>
+</optgroup>
+<optgroup label="General vehicle profiles">
       <option value="rigid">Rigid Truck</option>
       <option value="semi">Semitrailer</option>
       <option value="bdouble">B-double</option>
@@ -135,7 +151,7 @@ header h1 { flex: 1 1 180px; }
       <option value="atriple">A-triple</option>
       <option value="roadtrain">Road Train</option>
       <option value="pbs">PBS</option>
-    </select>
+    </optgroup></select>
     <label for="length">Overall Length (m)</label>
     <input type="number" id="length" value="26" min="12" max="53.5" step="0.5">
     <label for="jurisdiction">Jurisdiction Focus</label>
@@ -166,10 +182,14 @@ header h1 { flex: 1 1 180px; }
 <a href="https://portal-mainroads.opendata.arcgis.com/pages/hvs-networks" target="_blank" rel="noopener noreferrer">Main Roads WA RAV network data</a>
 <a href="https://nt.gov.au/driving/heavy" target="_blank" rel="noopener noreferrer">NT heavy vehicles</a>
 <a href="https://www.transport.tas.gov.au/road/vehicles/heavy_vehicles" target="_blank" rel="noopener noreferrer">Tasmania heavy vehicles</a>
-<label for="networkGeoJSON">Official network GeoJSON (lines)</label><input id="networkGeoJSON" type="file" accept=".geojson,.json,application/json">
-<label style="display:flex;align-items:center;gap:8px"><input id="showNetworkOverlay" type="checkbox" checked style="width:18px"> Show imported network</label>
-<button type="button" class="secondary" id="clearNetwork">Clear overlay</button>
-<p id="networkStatus" role="status">No network loaded. NHVR GeoPackage downloads require conversion to GeoJSON first.</p>
+<label for="networkState">State / territory</label><select id="networkState"><option>QLD</option><option>NSW</option><option>VIC</option><option>SA</option><option>WA</option><option>NT</option><option>TAS</option><option>ACT</option></select>
+<label for="networkType">Network / vehicle class</label><select id="networkType"><option value="B23">B-double 23m (B23)</option><option value="B25_26">B-double 25/26m</option><option value="RT1">Road train type 1</option><option value="RT2">Road train type 2</option><option value="HML">Higher Mass Limits</option><option value="1TMT">1-Tonne Mass Transfer</option><option value="PBS">PBS</option><option value="OTHER">Other / custom</option></select>
+<label for="networkGeoJSON">Load one or more GeoJSON files (road lines)</label><input id="networkGeoJSON" type="file" multiple accept=".geojson,.json,application/json">
+<button type="button" id="addNetworkFiles">Add files to selected network</button>
+<div id="networkLayers" style="margin-top:8px"></div>
+<button type="button" class="secondary" id="clearNetwork">Clear all loaded networks</button>
+<p id="networkStatus" role="status" aria-live="polite">No networks loaded. Files stay in this browser session; upload again after refreshing.</p>
+<p>Advisory overlays only. Plan Route still uses ordinary routing and does not validate heavy-vehicle access.</p>
 </details>
     <button class="secondary" id="startNavBtn" onclick="startNavigation()" style="display:none;margin-top:6px;">Start Now</button>
     <div id="directionsPanel" style="display:none;margin-top:12px;max-height:220px;overflow:auto;background:#1e293b;border-radius:8px;padding:10px;font-size:12px;"></div>
@@ -1569,7 +1589,43 @@ map.on('load', () => {
       refreshRoadReports();
       setInterval(refreshRoadReports,60000);
     });
-  </script>
+  
+// Multiple network datasets, grouped by jurisdiction and vehicle class.
+const hvGroups=new Map();
+const hvStatus=document.getElementById('networkStatus');
+const hvList=document.getElementById('networkLayers');
+function hvKey(){return document.getElementById('networkState').value+' / '+document.getElementById('networkType').value;}
+function hvRenderList(){hvList.replaceChildren();for(const [key,g] of hvGroups){
+ const line=document.createElement('label');line.style.cssText='display:flex;align-items:center;gap:8px;font-size:12px;margin:7px 0';
+ const cb=document.createElement('input');cb.type='checkbox';cb.checked=g.visible;cb.style.width='18px';cb.addEventListener('change',()=>{g.visible=cb.checked;hvShow()});
+ const text=document.createElement('span');text.textContent=key+' ('+g.features.length.toLocaleString()+' segments)';line.append(cb,text);hvList.append(line);
+}}
+function hvShow(){if(!map.isStyleLoaded())return;for(const [key,g] of hvGroups){
+ const id=g.id;if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);
+ if(!g.visible)continue;
+ map.addSource(id,{type:'geojson',data:{type:'FeatureCollection',features:g.features}});
+ map.addLayer({id,type:'line',source:id,paint:{'line-color':g.color,'line-width':['interpolate',['linear'],['zoom'],4,1.4,11,3.5],'line-opacity':0.8}});
+}}
+map.on('style.load',hvShow);
+document.getElementById('addNetworkFiles').addEventListener('click',async()=>{
+ const files=[...document.getElementById('networkGeoJSON').files];if(!files.length){hvStatus.textContent='Choose GeoJSON files first.';return;}
+ const key=hvKey();let g=hvGroups.get(key);if(!g){g={id:'hv-group-'+hvGroups.size,features:[],visible:true,color:['#a855f7','#06b6d4','#eab308','#f97316','#22c55e','#f43f5e'][hvGroups.size%6]};hvGroups.set(key,g)}
+ let added=0;try{for(const file of files){if(file.size>25000000)throw Error(file.name+' exceeds 25 MB');const data=JSON.parse(await file.text());
+ const fs=data.type==='FeatureCollection'?data.features:data.type==='Feature'?[data]:[];
+ const lines=fs.filter(f=>f&&f.geometry&&['LineString','MultiLineString'].includes(f.geometry.type));
+ if(!lines.length)throw Error(file.name+' has no line features');
+ for(const f of lines){if(f.properties?.access_code&&f.properties.access_code!=='Approved')continue;g.features.push(f);added++}
+ }hvRenderList();hvShow();hvStatus.textContent='Added '+added.toLocaleString()+' approved road segments to '+key+'. Files are not permanently stored.';
+ }catch(e){hvRenderList();hvShow();hvStatus.textContent='Import stopped: '+e.message+'; '+added+' segments loaded before error.'}
+});
+document.getElementById('clearNetwork').addEventListener('click',()=>{for(const g of hvGroups.values()){if(map.getLayer(g.id))map.removeLayer(g.id);if(map.getSource(g.id))map.removeSource(g.id)}hvGroups.clear();hvRenderList();hvStatus.textContent='All network overlays cleared.'});
+
+// Update length for selected detailed profile; converter dolly requires manual length entry.
+document.getElementById('combo').addEventListener('change',e=>{
+ const length=e.target.selectedOptions[0]?.dataset.length;
+ if(length)document.getElementById('length').value=length;
+});
+</script>
 </body>
 </html>
 <!-- 
