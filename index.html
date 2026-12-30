@@ -184,6 +184,7 @@ header h1 { flex: 1 1 180px; }
 <a href="https://www.transport.tas.gov.au/road/vehicles/heavy_vehicles" target="_blank" rel="noopener noreferrer">Tasmania heavy vehicles</a>
 <label for="networkState">State / territory</label><select id="networkState"><option>QLD</option><option>NSW</option><option>VIC</option><option>SA</option><option>WA</option><option>NT</option><option>TAS</option><option>ACT</option></select>
 <label for="networkType">Network / vehicle class</label><select id="networkType"><option value="B23">B-double 23m (B23)</option><option value="B25_26">B-double 25/26m</option><option value="RT1">Road train type 1</option><option value="RT2">Road train type 2</option><option value="HML">Higher Mass Limits</option><option value="1TMT">1-Tonne Mass Transfer</option><option value="PBS">PBS</option><option value="OTHER">Other / custom</option></select>
+  <label for="nswFolder" id="nswFolderLabel" hidden>NSW uploaded network folder</label><select id="nswFolder" hidden><option value="">Choose NSW folder</option></select>
   <button type="button" id="loadHostedNetwork">Load selected network from Supabase</button>
   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="hostedNetworkVisible" checked style="width:18px"> Show network overlay</label>
   <button type="button" class="secondary" id="clearNetwork">Unload network</button>
@@ -1620,13 +1621,15 @@ map.on('load', () => {
       const state=document.getElementById('networkState').value;
       const type=document.getElementById('networkType').value;
       const folder=HV_DIRS[type];
-      if(state!=='QLD'||!folder){hvStatus.textContent='Hosted automatic loading is currently configured for the six Queensland networks only.';return;}
+      if(state!=='QLD' && state!=='NSW'){hvStatus.textContent='Hosted loading is configured for QLD and NSW. Other states are not connected yet.';return;}
+        const selectedFolder=state==='NSW'?document.getElementById('nswFolder').value:folder;
+        if(!selectedFolder){hvStatus.textContent='Select a network folder first.';return;}
       hvUnload();const generation=hvGeneration;
       hvAbort=new AbortController();const signal=hvAbort.signal;
-      hvButton.disabled=true;hvStatus.textContent='Finding '+state+' / '+folder+' files…';
+      hvButton.disabled=true;hvStatus.textContent='Finding '+state+' / '+selectedFolder+' files…';
       try{
-        const files=await hvListFiles(state+'/'+folder,signal);
-        if(!files.length)throw Error('No GeoJSON files found in '+state+'/'+folder+'. Check folder spelling.');
+        const files=await hvListFiles(state+'/'+selectedFolder,signal);
+        if(!files.length)throw Error('No GeoJSON files found in '+state+'/'+selectedFolder+'. Check folder spelling.');
         if(files.length>12)throw Error('Too many files. Split this network into smaller batches.');
         let total=0;
         for(let i=0;i<files.length;i++){
@@ -1656,7 +1659,26 @@ map.on('load', () => {
       }catch(err){if(err.name!=='AbortError'){hvUnload();hvStatus.textContent='Network not loaded: '+err.message;}}
       finally{hvButton.disabled=false;}
     }
-    hvButton.addEventListener('click',hvLoad);
+    async function refreshNSWFolders(){
+        const state=document.getElementById('networkState').value;
+        const select=document.getElementById('nswFolder');
+        const enabled=state==='NSW';select.hidden=!enabled;document.getElementById('nswFolderLabel').hidden=!enabled;
+        document.getElementById('networkType').disabled=enabled;
+        if(!enabled)return;
+        hvStatus.textContent='Finding NSW network folders…';
+        try{
+          const response=await fetch(HV_STORAGE+'/object/list/'+HV_BUCKET,{method:'POST',headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({prefix:'NSW/',limit:1000,offset:0,sortBy:{column:'name',order:'asc'}})});
+          if(!response.ok)throw Error('Storage returned HTTP '+response.status);
+          const rows=await response.json();
+          const folders=rows.filter(x=>x.name && x.id===null).map(x=>x.name).sort();
+          select.replaceChildren(new Option('Choose NSW network folder',''));
+          folders.forEach(name=>select.add(new Option(name,name)));
+          hvStatus.textContent=folders.length+' NSW folders found. Select one and load.';
+        }catch(err){hvStatus.textContent='Cannot list NSW folders: '+err.message;}
+      }
+      document.getElementById('networkState').addEventListener('change',refreshNSWFolders);
+      document.getElementById('nswFolder').addEventListener('change',()=>{hvUnload();hvStatus.textContent='NSW folder selected. Click Load selected network.'});
+      hvButton.addEventListener('click',hvLoad);
     for(const id of ['networkState','networkType'])document.getElementById(id).addEventListener('change',()=>{hvUnload();hvStatus.textContent='Selection changed. Click Load selected network.'});
     map.on('style.load',()=>{if(hvLoaded){hvUnload();hvStatus.textContent='Map style changed. Reload the selected hosted network.'}});
 // Update length for selected detailed profile; converter dolly requires manual length entry.
