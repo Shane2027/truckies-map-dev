@@ -201,9 +201,9 @@ header h1 { flex: 1 1 180px; }
         <p id="publicMessage" role="status" aria-live="polite" style="font-size:12px;margin-top:8px"></p>
       </details></section>
 
-      <section id="adminArea" style="margin-top:18px;border-top:1px solid #475569;padding-top:12px">
-        <h2>Shane: location administration</h2>
-        <form id="adminLogin">
+      <section id="adminArea" hidden style="margin-top:18px;border-top:1px solid #475569;padding-top:12px">
+        <h2>🔒 Location administration</h2>
+        <form id="adminLogin" hidden>
           <label for="adminEmail">Supabase Auth email</label><input id="adminEmail" type="email" autocomplete="username" required>
           <label for="adminPassword">Password</label><input id="adminPassword" type="password" autocomplete="current-password" required>
           <button type="submit">Sign in</button>
@@ -1530,13 +1530,23 @@ async function memberAuth(action){
  try{const r=await fetch(SUPABASE_URL+endpoint,{method:'POST',headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({email,password})});const data=await r.json();
  if(!r.ok)throw Error(data.msg||data.error_description||data.message||'Authentication failed');
  document.getElementById('memberPassword').value='';
- if(data.access_token){memberAccessToken=data.access_token;document.getElementById('memberButton').textContent='👤 Account';document.getElementById('memberSignOut').hidden=false;memberMessage.textContent='Signed in.';await updateMembershipStatus(data.access_token,data.user?.id);}
+ if(data.access_token){memberAccessToken=data.access_token;document.getElementById('memberButton').textContent='👤 Account';document.getElementById('memberSignOut').hidden=false;memberMessage.textContent='Signed in.';await updateMembershipStatus(data.access_token,data.user?.id);if(data.user?.id===ADMIN_UID){
+      adminToken=data.access_token;isCreator=true;
+      document.getElementById('adminArea').hidden=false;
+      document.getElementById('adminTools').hidden=false;
+      document.getElementById('adminReportFormArea').hidden=false;
+      adminMsg('Administrator signed in.');
+      await refreshAdminLocations();await refreshQueue();
+    }else{
+      document.getElementById('adminArea').hidden=true;
+      document.getElementById('adminTools').hidden=true;
+    }}
  else memberMessage.textContent='Check your email to confirm your account, then sign in.';
  }catch(e){memberMessage.textContent=e.message;}
 }
 document.getElementById('memberForm').addEventListener('submit',e=>{e.preventDefault();memberAuth('signin')});
 document.getElementById('memberSignUp').addEventListener('click',()=>memberAuth('signup'));
-document.getElementById('memberSignOut').addEventListener('click',()=>{memberAccessToken=null;document.getElementById('memberButton').textContent='👤 Sign in';document.getElementById('memberSignOut').hidden=true;membershipTier.textContent='Guest: Free map access';memberMessage.textContent='Signed out.'});
+document.getElementById('memberSignOut').addEventListener('click',()=>{memberAccessToken=null;adminToken=null;isCreator=false;choosingLocation=false;finishMarkerEdit(false);document.getElementById('adminArea').hidden=true;document.getElementById('adminTools').hidden=true;document.getElementById('adminReportFormArea').hidden=true;loadVerifiedLocations();document.getElementById('memberButton').textContent='👤 Sign in';document.getElementById('memberSignOut').hidden=true;membershipTier.textContent='Guest: Free map access';memberMessage.textContent='Signed out.'});
 
 map.on('load', () => {
       addMarkers();
