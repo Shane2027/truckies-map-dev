@@ -83,7 +83,7 @@ header h1 { flex: 1 1 180px; }
       <button class="secondary" id="layerBtn" onclick="toggleLayer()">Switch to Satellite</button>
     </div>
 
-    <h2 style="margin-top:16px;">Vehicle Profile</h2>
+    <details id="vehicleProfile" style="margin-top:14px;border-top:1px solid #475569;padding-top:12px"><summary style="cursor:pointer;font-weight:700;padding:8px 0">🚛 Vehicle Profile</summary>
     <label for="combo">Combination Type</label>
     <select id="combo">
       <option value="rigid">Rigid Truck</option>
@@ -104,7 +104,7 @@ header h1 { flex: 1 1 180px; }
       <option value="nhvr">NHVR States</option>
       <option value="wa">Main Roads WA</option>
       <option value="nt">Northern Territory</option>
-    </select>
+    </select></details>
     <div style="margin:12px 0;">
       <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
         <input type="checkbox" id="showBBQ" checked onchange="toggleMarkers()"> Show BBQ
@@ -124,7 +124,7 @@ header h1 { flex: 1 1 180px; }
     <button class="secondary" onclick="showMyLocation()">My Location</button>
     <div class="legend">
       <div><span style="background:#3b82f6"></span> Planned Route</div>
-      <div>🍖 BBQ (Hot/Cold)</div>
+      <div>🍖 Fixed BBQ inspection sites</div>
       <div>⛽ Roadhouse</div>
     </div>
     <div id="directionsPanel" style="display:none;margin-top:12px;max-height:220px;overflow:auto;background:#1e293b;border-radius:8px;padding:10px;font-size:12px;"></div>
