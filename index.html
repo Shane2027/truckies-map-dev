@@ -57,6 +57,17 @@ header h1 { flex: 1 1 180px; }
 #mapSearch{position:absolute;z-index:15;top:76px;right:55px;width:min(350px,calc(100vw - 80px));background:#0f172af2;border:1px solid #475569;border-radius:10px;padding:9px;box-shadow:0 4px 18px #0007}
 #mapSearch .search-row{display:flex;gap:6px}#mapSearch input{min-width:0;flex:1}#mapSearch button{width:auto;margin:0;white-space:nowrap}#mapSearchResults{max-height:190px;overflow:auto}#mapSearchResults button{display:block;text-align:left;width:100%;font-size:12px;background:#334155;color:#fff;margin:4px 0}#mapSearchStatus{font-size:12px;color:#cbd5e1;margin-top:5px}
 @media(max-width:640px){#mapSearch{top:94px;right:8px;width:min(340px,calc(100vw - 16px))}}
+
+/* Compact route inputs and icon-only map actions */
+.panel label[for="start"],.panel label[for="end"]{font-weight:700;font-size:12px;color:#fbbf24}
+#start,#end{height:42px;border:1px solid #64748b;background:#111c30}
+.mini-icon{display:inline-flex;align-items:center;justify-content:center;width:42px!important;height:42px!important;min-height:42px!important;padding:0!important;margin:6px 6px 0 0!important;border-radius:10px;font-size:23px;background:#334155;color:#fff}
+.mini-icon:focus-visible{outline:3px solid #fbbf24}
+#networkTools{margin:12px 0;border-top:1px solid #475569;padding-top:12px;font-size:12px}
+#networkTools summary{font-weight:700;cursor:pointer;padding:7px 0}
+#networkTools a{color:#93c5fd;display:block;margin:7px 0}
+#networkTools input{font-size:12px}
+#networkTools p{line-height:1.5;color:#cbd5e1}
 </style>
 </head>
 <body>
@@ -72,15 +83,15 @@ header h1 { flex: 1 1 180px; }
 
       <div class="panel" id="plannerPanel">
     <h2>Route Planner</h2>
-    <label for="start">Start Location</label>
-    <input type="text" id="start" placeholder="e.g. Darwin, NT or Perth, WA">
+    <label for="start">From</label>
+    <input type="text" id="start" placeholder="Town, address or GPS">
     <div id="startSuggestions" style="background:#1e293b;border-radius:6px;max-height:120px;overflow:auto;display:none;position:absolute;z-index:10;width:calc(100% - 40px);"></div>
-    <button class="secondary" onclick="useMyLocationAsStart()" style="margin-top:6px;">Use My Location as Start</button>
-    <label for="end">End Location</label>
-    <input type="text" id="end" placeholder="e.g. Alice Springs, Woolworths Perth, or any shop/landmark">
+    <button class="mini-icon" type="button" onclick="useMyLocationAsStart()" title="Use my location as start" aria-label="Use my location as start">◎</button>
+    <label for="end">To</label>
+    <input type="text" id="end" placeholder="Destination or GPS">
     <div id="endSuggestions" style="background:#1e293b;border-radius:6px;max-height:120px;overflow:auto;display:none;position:absolute;z-index:10;width:calc(100% - 40px);"></div>
     <div class="layer-toggle">
-      <button class="secondary" id="layerBtn" onclick="toggleLayer()">Switch to Satellite</button>
+      <button class="mini-icon" type="button" id="layerBtn" onclick="toggleLayer()" title="Switch to satellite" aria-label="Switch to satellite">▧</button>
     </div>
 
     <details id="vehicleProfile" style="margin-top:14px;border-top:1px solid #475569;padding-top:12px"><summary style="cursor:pointer;font-weight:700;padding:8px 0">🚛 Vehicle Profile</summary>
@@ -119,9 +130,20 @@ header h1 { flex: 1 1 180px; }
           <input type="checkbox" id="showRTAA" checked> Show RTAAs
       </label>
     </div>
-    <button onclick="planRoute()">Plan Route</button>
+    <details id="networkTools"><summary>🛣️ Heavy Vehicle Networks</summary>
+<p>Load official GeoJSON line data for an advisory overlay. Network approval depends on vehicle type, conditions and current notices.</p>
+<a href="https://maps.nhvr.gov.au/" target="_blank" rel="noopener noreferrer">NHVR network map (QLD, NSW, VIC, SA, ACT and other supported networks)</a>
+<a href="https://support.nhvr.gov.au/en/articles/18312541-how-to-download-nhvr-network-data" target="_blank" rel="noopener noreferrer">How to download NHVR network data</a>
+<a href="https://portal-mainroads.opendata.arcgis.com/pages/hvs-networks" target="_blank" rel="noopener noreferrer">Main Roads WA RAV network data</a>
+<a href="https://nt.gov.au/driving/heavy" target="_blank" rel="noopener noreferrer">NT heavy vehicles</a>
+<a href="https://www.transport.tas.gov.au/road/vehicles/heavy_vehicles" target="_blank" rel="noopener noreferrer">Tasmania heavy vehicles</a>
+<label for="networkGeoJSON">Official network GeoJSON (lines)</label><input id="networkGeoJSON" type="file" accept=".geojson,.json,application/json">
+<label style="display:flex;align-items:center;gap:8px"><input id="showNetworkOverlay" type="checkbox" checked style="width:18px"> Show imported network</label>
+<button type="button" class="secondary" id="clearNetwork">Clear overlay</button>
+<p id="networkStatus" role="status">No network loaded. NHVR GeoPackage downloads require conversion to GeoJSON first.</p>
+</details><button onclick="planRoute()">Plan Route</button>
     <button class="secondary" id="startNavBtn" onclick="startNavigation()" style="display:none;margin-top:6px;">Start Now</button>
-    <button class="secondary" onclick="showMyLocation()">My Location</button>
+    <button class="mini-icon" type="button" onclick="showMyLocation()" title="Find my location" aria-label="Find my location">⌖</button>
     <div class="legend">
       <div><span style="background:#3b82f6"></span> Planned Route</div>
       <div>🍖 Fixed BBQ inspection sites</div>
@@ -861,7 +883,7 @@ header h1 { flex: 1 1 180px; }
       isSatellite = !isSatellite;
       const btn = document.getElementById('layerBtn');
       if (isSatellite) {
-        btn.textContent = 'Switch to Streets';
+        btn.textContent = '▤'; btn.title='Switch to streets'; btn.setAttribute('aria-label','Switch to streets');
         map.setStyle({
           version: 8,
           sources: {
@@ -884,7 +906,7 @@ header h1 { flex: 1 1 180px; }
           ]
         });
       } else {
-        btn.textContent = 'Switch to Satellite';
+        btn.textContent = '▧'; btn.title='Switch to satellite'; btn.setAttribute('aria-label','Switch to satellite');
         map.setStyle(streetStyle);
       }
       // Re-add layers and markers after style load
