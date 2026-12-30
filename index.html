@@ -183,7 +183,6 @@ header h1 { flex: 1 1 180px; }
 <a href="https://nt.gov.au/driving/heavy" target="_blank" rel="noopener noreferrer">NT heavy vehicles</a>
 <a href="https://www.transport.tas.gov.au/road/vehicles/heavy_vehicles" target="_blank" rel="noopener noreferrer">Tasmania heavy vehicles</a>
 <label for="networkState">State / territory</label><select id="networkState"><option>QLD</option><option>NSW</option><option>VIC</option><option>SA</option><option>WA</option><option>NT</option><option>TAS</option><option>ACT</option></select>
-<label for="networkType">Network / vehicle class</label><select id="networkType"><option value="B23">B-double 23m (B23)</option><option value="B25_26">B-double 25/26m</option><option value="RT1">Road train type 1</option><option value="RT2">Road train type 2</option><option value="HML">Higher Mass Limits</option><option value="1TMT">1-Tonne Mass Transfer</option><option value="PBS">PBS</option><option value="OTHER">Other / custom</option></select>
   <label for="nswFolder" id="nswFolderLabel" hidden>Uploaded network folder</label><select id="nswFolder" hidden><option value="">Choose NSW folder</option></select>
   <button type="button" id="loadHostedNetwork">Load selected network from Supabase</button>
   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="hostedNetworkVisible" checked style="width:18px"> Show network overlay</label>
@@ -1639,16 +1638,15 @@ map.on('load', () => {
     }
     async function hvLoad(){
       const state=document.getElementById('networkState').value;
-      const type=document.getElementById('networkType').value;
-      const folder=HV_DIRS[type];
-      if(!['QLD','NSW','ACT'].includes(state)){hvStatus.textContent='Hosted loading is configured for QLD, NSW and ACT.';return;}
-      const selectedFolder=(state==='NSW'||state==='ACT')?document.getElementById('nswFolder').value:folder;
+      const type='HOSTED';
+      if(!['QLD','NSW','ACT','VIC','SA','WA','NT','TAS'].includes(state)){hvStatus.textContent='Choose an Australian state or territory.';return;}
+      const selectedFolder=document.getElementById('nswFolder').value;
       if(!selectedFolder){hvStatus.textContent='Select a network folder first.';return;}
       hvUnload();const generation=hvGeneration;
       hvAbort=new AbortController();const signal=hvAbort.signal;
       hvButton.disabled=true;hvStatus.textContent='Finding '+state+'/'+selectedFolder+' files…';
       try{
-        const files=(await hvListFiles(state+'/'+selectedFolder,signal)).filter(f=>/approved/i.test(f.name)||state==='QLD');
+        const files=(await hvListFiles(state+'/'+selectedFolder,signal)).filter(f=>/approved/i.test(f.name));
         if(!files.length)throw Error('No approved GeoJSON files found in this folder.');
         if(files.length>12)throw Error('Too many files in this network; optimise into map tiles.');
         let completed=0;
@@ -1689,8 +1687,8 @@ map.on('load', () => {
     async function refreshNSWFolders(){
         const state=document.getElementById('networkState').value;
         const select=document.getElementById('nswFolder');
-        const enabled=state==='NSW'||state==='ACT';select.hidden=!enabled;document.getElementById('nswFolderLabel').hidden=!enabled;
-        document.getElementById('networkType').disabled=enabled;
+        const enabled=true;select.hidden=false;document.getElementById('nswFolderLabel').hidden=false;
+        
         if(!enabled)return;
         hvStatus.textContent='Finding '+state+' network folders…';
         try{
@@ -1704,9 +1702,10 @@ map.on('load', () => {
         }catch(err){hvStatus.textContent='Cannot list '+state+' folders: '+err.message;}
       }
       document.getElementById('networkState').addEventListener('change',refreshNSWFolders);
+      refreshNSWFolders();
       document.getElementById('nswFolder').addEventListener('change',()=>{hvUnload();hvStatus.textContent='Network folder selected. Click Load selected network.'});
       hvButton.addEventListener('click',hvLoad);
-    for(const id of ['networkState','networkType'])document.getElementById(id).addEventListener('change',()=>{hvUnload();hvStatus.textContent='Selection changed. Click Load selected network.'});
+    document.getElementById('networkState').addEventListener('change',()=>{hvUnload();hvStatus.textContent='Select an uploaded network folder.'});
     map.on('style.load',()=>{if(hvLoaded){hvUnload();hvStatus.textContent='Map style changed. Reload the selected hosted network.'}});
 // Update length for selected detailed profile; converter dolly requires manual length entry.
 document.getElementById('combo').addEventListener('change',e=>{
