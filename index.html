@@ -1615,7 +1615,12 @@ map.on('load', () => {
         body:JSON.stringify({prefix:dir+'/',limit:100,offset:0,sortBy:{column:'name',order:'asc'}})});
       if(!r.ok)throw Error('Cannot list storage files (HTTP '+r.status+'). Check the Storage read policy.');
       const files=await r.json();
-      return files.filter(f=>f.name&&/\.geojson$/i.test(f.name)&&!f.name.includes('/')).map(f=>({name:f.name,path:dir+'/'+f.name}));
+      const found=files.filter(f=>f.name&&/\.geojson$/i.test(f.name)).map(f=>({name:f.name.split('/').pop(),path:f.name.includes('/')?f.name:dir+'/'+f.name}));
+        if(found.length)return found;
+        // Supabase can return an empty listing even for publicly readable objects.
+        // Known NSW B25-B26 names provide a direct public-URL fallback.
+        if(dir==='NSW/B25-B26')return Array.from({length:5},(_,i)=>({name:'NSW_25_26m_BDouble_GML_CML_Approved_Part_'+(i+1)+'.geojson',path:dir+'/NSW_25_26m_BDouble_GML_CML_Approved_Part_'+(i+1)+'.geojson'}));
+        return found;
     }
     async function hvLoad(){
       const state=document.getElementById('networkState').value;
@@ -1647,7 +1652,7 @@ map.on('load', () => {
           if(!Array.isArray(features)||features.length>20000)throw Error(f.name+' exceeds 20,000 features. Optimise it first.');
           const lines=features.filter(x=>x&&x.geometry&&['LineString','MultiLineString'].includes(x.geometry.type));
           if(!lines.length)continue;
-          if(!map.isStyleLoaded())await new Promise(resolve=>map.once('style.load',resolve));
+          if(!map.isStyleLoaded())await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Map style timed out')),10000);map.once('style.load',()=>{clearTimeout(timer);resolve()})});
           if(signal.aborted||generation!==hvGeneration)return;
           const id='hv-hosted-'+i;
           map.addSource(id,{type:'geojson',data:{type:'FeatureCollection',features:lines}});
@@ -1655,7 +1660,8 @@ map.on('load', () => {
           hvSources.push(id);total+=lines.length;
           await new Promise(resolve=>setTimeout(resolve,50));
         }
-        hvLoaded={state,type};hvStatus.textContent='Loaded '+total.toLocaleString()+' advisory road segments from '+files.length+' hosted files. Files remain saved online.';
+        if(total===0)throw Error('Files were found, but no line geometries were readable.');
+          hvLoaded={state,type};hvStatus.textContent='Loaded '+total.toLocaleString()+' advisory road segments from '+files.length+' hosted files. Files remain saved online.';
       }catch(err){if(err.name!=='AbortError'){hvUnload();hvStatus.textContent='Network not loaded: '+err.message;}}
       finally{hvButton.disabled=false;}
     }
