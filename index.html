@@ -1650,7 +1650,13 @@ map.on('load', () => {
           const files=(await hvListFiles(state+'/'+selectedFolder,signal)).filter(f=>{
             if(!/\.geojson$/i.test(f.name))return false;
             if(/restricted|unclassified|asset|point|polygon/i.test(f.name))return false;
-            if(isConditionalNetwork)return /conditional/i.test(f.name);
+            if(isConditionalNetwork){
+              // PMSEMI master export uses access-class names rather than 'Conditional'.
+              // Include the four review classes, never unclassified or restricted.
+              if(state==='TAS' && /^PMSEMI-Under30m-Under5\.5mWide-Conditional$/i.test(selectedFolder))
+                return /TAS_PMSEMI_Under30m_(Specific|General|Permit|Constrain)_Part_\d+\.geojson$/i.test(f.name);
+              return /conditional/i.test(f.name);
+            }
             if(state==='WA'||state==='QLD')return !/conditional|review/i.test(f.name);
             return /approved/i.test(f.name) && !/conditional|review/i.test(f.name);
           });
@@ -1691,7 +1697,7 @@ map.on('load', () => {
         }
         if(signal.aborted||generation!==hvGeneration)return;
         hvLoaded={state,type};
-        hvStatus.textContent='Loaded '+completed+' / '+files.length+' network parts from Supabase. '+(isConditionalNetwork?'AMBER: conditional roads. Check movement permits, notices and restrictions before travel. ':'')+'Advisory overlay only.';
+        hvStatus.textContent='Loaded '+completed+' / '+files.length+' network parts from Supabase. '+(isConditionalNetwork?'AMBER: conditional/review roads. Check the applicable movement permit, route, pilot/escort requirements and restrictions before travel. ':'')+'Advisory overlay only.';
       }catch(err){
         if(err.name!=='AbortError'&&generation===hvGeneration){
           hvUnload();hvStatus.textContent='Network not loaded: '+err.message;
