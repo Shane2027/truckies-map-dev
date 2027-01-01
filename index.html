@@ -114,11 +114,11 @@ header h1 { flex: 1 1 180px; }
 <form id="mapSearch" aria-label="Search map"><div class="search-row"><input id="mapSearchInput" aria-label="Search map" placeholder="Town, address or lat, lon" required><button type="submit">Search</button></div><div id="mapSearchStatus" role="status" aria-live="polite">Search Australia or enter GPS coordinates</div><div id="mapSearchResults"></div></form>
     <div class="route-grid"><div class="route-field"><label for="start">From</label>
     <input type="text" id="start" placeholder="Town, address or GPS">
-    <div id="startSuggestions" style="background:#1e293b;border-radius:6px;max-height:120px;overflow:auto;display:none;position:absolute;z-index:10;width:calc(100% - 40px);"></div>
+    <div id="startSuggestions" style="background:#1e293b;border:1px solid #475569;border-radius:6px;max-height:160px;overflow:auto;display:none;position:fixed;z-index:2000;min-width:220px;"></div>
     <div class="location-choice" id="startChoice" hidden><button type="button" class="secondary" id="startUseLocation">⌖ Use my current location</button></div></div>
     <div class="route-field"><label for="end">To</label>
     <input type="text" id="end" placeholder="Destination or GPS">
-    <div id="endSuggestions" style="background:#1e293b;border-radius:6px;max-height:120px;overflow:auto;display:none;position:absolute;z-index:10;width:calc(100% - 40px);"></div>
+    <div id="endSuggestions" style="background:#1e293b;border:1px solid #475569;border-radius:6px;max-height:160px;overflow:auto;display:none;position:fixed;z-index:2000;min-width:220px;"></div>
     <div class="location-choice" id="endChoice" hidden><button type="button" class="secondary" id="endUseLocation">⌖ Use my current location</button></div></div><button type="button" id="compactPlan" onclick="planRoute()" title="Plan route">Route →</button></div><div class="layer-toggle">
       <button class="mini-icon" type="button" id="layerBtn" onclick="toggleLayer('street')" title="Street map" aria-label="Street map">▤</button>
       <button class="mini-icon" type="button" id="satBtn" onclick="toggleLayer('satellite')" title="Satellite" aria-label="Satellite">▧</button>
@@ -294,10 +294,11 @@ header h1 { flex: 1 1 180px; }
           type: 'raster',
           tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
           tileSize: 256,
+          maxzoom: 18,
           attribution: 'Tiles © Esri'
         }
       },
-      layers: [{ id: 'satellite', type: 'raster', source: 'satellite' }]
+      layers: [{ id: 'satellite', type: 'raster', source: 'satellite', maxzoom: 18 }]
     };
     const hybridStyle = {
       version: 8,
@@ -306,18 +307,20 @@ header h1 { flex: 1 1 180px; }
           type: 'raster',
           tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
           tileSize: 256,
+          maxzoom: 18,
           attribution: 'Tiles © Esri'
         },
         labels: {
           type: 'raster',
           tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'],
           tileSize: 256,
+          maxzoom: 18,
           attribution: 'Roads & Labels © Esri'
         }
       },
       layers: [
-        { id: 'satellite', type: 'raster', source: 'satellite' },
-        { id: 'labels', type: 'raster', source: 'labels' }
+        { id: 'satellite', type: 'raster', source: 'satellite', maxzoom: 18 },
+        { id: 'labels', type: 'raster', source: 'labels', maxzoom: 18 }
       ]
     };
 
@@ -662,8 +665,6 @@ header h1 { flex: 1 1 180px; }
           const lon = pos.coords.longitude;
           document.getElementById('start').value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
           document.getElementById('infoBar').textContent = 'Start set to your current location. Enter any landmark, shop or address as the destination.';
-          // Also show the marker
-          showMyLocation();
         },
         (err) => {
           document.getElementById('infoBar').textContent = 'Could not get location: ' + err.message;
@@ -677,11 +678,10 @@ header h1 { flex: 1 1 180px; }
         document.getElementById('infoBar').textContent = 'Geolocation not supported by this browser.';
         return;
       }
-      document.getElementById('infoBar').textContent = 'Getting your location...';
+      document.getElementById('infoBar').textContent = 'Getting your location… (map will not move until you confirm)';
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const coords = [pos.coords.longitude, pos.coords.latitude];
-          map.flyTo({ center: coords, zoom: 14 });
           if (userLocationMarker) userLocationMarker.remove();
           const el = document.createElement('div');
           el.style.width = '16px';
@@ -690,11 +690,17 @@ header h1 { flex: 1 1 180px; }
           el.style.background = '#3b82f6';
           el.style.border = '3px solid white';
           el.style.boxShadow = '0 0 0 2px #3b82f6';
+          el.style.cursor = 'pointer';
           userLocationMarker = new maplibregl.Marker(el)
             .setLngLat(coords)
-            .setPopup(new maplibregl.Popup().setHTML('<div class="popup-content"><strong>You are here</strong></div>'))
+            .setPopup(new maplibregl.Popup().setHTML('<div class="popup-content"><strong>You are here</strong><br><button type="button" id="centerOnMe">Center map here</button></div>'))
             .addTo(map);
-          document.getElementById('infoBar').textContent = `Location found (±${Math.round(pos.coords.accuracy)}m)`;
+          userLocationMarker.togglePopup();
+          setTimeout(() => {
+            const btn = document.getElementById('centerOnMe');
+            if (btn) btn.onclick = () => map.flyTo({ center: coords, zoom: 14 });
+          }, 50);
+          document.getElementById('infoBar').textContent = `Location found (±${Math.round(pos.coords.accuracy)}m). Click the marker to center.`;
         },
         (err) => {
           document.getElementById('infoBar').textContent = 'Location error: ' + err.message;
@@ -952,6 +958,8 @@ header h1 { flex: 1 1 180px; }
     window.toggleLayer = function(mode) {
       const styles = { street: streetStyle, satellite: satelliteStyle, hybrid: hybridStyle };
       const next = styles[mode] || streetStyle;
+      map.setMaxZoom(mode === 'street' ? 22 : 18);
+      if (map.getZoom() > map.getMaxZoom()) map.setZoom(map.getMaxZoom());
       map.setStyle(next);
       map.once('style.load', () => {
         addMarkers();
@@ -986,6 +994,7 @@ header h1 { flex: 1 1 180px; }
       }
     }
 
+    let suggestTimer = null;
     document.getElementById('start').addEventListener('input', e => showSuggestions(e.target, 'startSuggestions'));
     document.getElementById('end').addEventListener('input', e => showSuggestions(e.target, 'endSuggestions'));
     document.getElementById('start').addEventListener('blur', () => setTimeout(() => document.getElementById('startSuggestions').style.display='none', 200));
@@ -1007,36 +1016,41 @@ header h1 { flex: 1 1 180px; }
       clearTimeout(suggestTimer);
       const q = input.value.trim();
       const list = document.getElementById(listId);
-      if (q.length < 3) {
+      if (q.length < 2) {
         list.style.display = 'none';
         return;
       }
+      const rect = input.getBoundingClientRect();
+      list.style.left = rect.left + 'px';
+      list.style.top = (rect.bottom + 4) + 'px';
+      list.style.width = Math.max(rect.width, 260) + 'px';
       suggestTimer = setTimeout(async () => {
         try {
-          const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q + ', Australia')}&limit=5&addressdetails=1&extratags=1`);
+          const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=au&limit=6&q=${encodeURIComponent(q)}`;
+          const res = await fetch(url, { headers: { 'Accept-Language': 'en' } });
+          if (!res.ok) throw new Error('search failed');
           const data = await res.json();
           list.innerHTML = '';
-          if (data.length === 0) {
+          if (!data.length) {
             list.style.display = 'none';
             return;
           }
           data.forEach(item => {
             const div = document.createElement('div');
-            div.style.padding = '6px 8px';
+            div.style.padding = '8px 10px';
             div.style.cursor = 'pointer';
             div.style.borderBottom = '1px solid #334155';
+            div.style.fontSize = '13px';
             div.textContent = item.display_name;
-            div.onclick = () => {
-              input.value = item.display_name;
-              list.style.display = 'none';
-            };
+            div.onmousedown = (ev) => { ev.preventDefault(); input.value = item.display_name; list.style.display = 'none'; };
             list.appendChild(div);
           });
           list.style.display = 'block';
         } catch (e) {
           list.style.display = 'none';
+          console.warn('Suggestions failed', e);
         }
-      }, 400);
+      }, 350);
     };
 
     async function geocode(place) {
@@ -1560,17 +1574,13 @@ document.getElementById('roadReportForm').addEventListener('submit',async e=>{
 });
 
 
-// Offer current position only when a From/To field is selected.
+// Offer current position only when the user clicks the button (no auto-focus popup).
 for (const [field,menu,button] of [['start','startChoice','startUseLocation'],['end','endChoice','endUseLocation']]) {
- const input=document.getElementById(field),popup=document.getElementById(menu);
- input.addEventListener('focus',()=>{document.querySelectorAll('.location-choice').forEach(x=>x.hidden=true);popup.hidden=false});
- input.addEventListener('blur',()=>setTimeout(()=>{popup.hidden=true},180));
  document.getElementById(button).addEventListener('click',()=>{
-   popup.hidden=true;
    if(!navigator.geolocation){document.getElementById('infoBar').textContent='Location is unavailable in this browser.';return;}
    document.getElementById('infoBar').textContent='Finding your current location…';
    navigator.geolocation.getCurrentPosition(pos=>{
-      input.value=pos.coords.latitude.toFixed(6)+', '+pos.coords.longitude.toFixed(6);
+      document.getElementById(field).value=pos.coords.latitude.toFixed(6)+', '+pos.coords.longitude.toFixed(6);
       document.getElementById('infoBar').textContent=(field==='start'?'From':'To')+' set to your location.';
    },err=>document.getElementById('infoBar').textContent='Location unavailable: '+err.message,{enableHighAccuracy:true,timeout:15000});
  });
