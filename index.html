@@ -1646,11 +1646,13 @@ map.on('load', () => {
       hvAbort=new AbortController();const signal=hvAbort.signal;
       hvButton.disabled=true;hvStatus.textContent='Finding '+state+'/'+selectedFolder+' files…';
       try{
-        const isConditionalNetwork=(state==='WA'||state==='TAS') && /conditional|with.conditions|review/i.test(selectedFolder) && !/without.conditions/i.test(selectedFolder);
+        const isNTOSOM=(state==='NT' && /^OverSize$/i.test(selectedFolder));
+        const isConditionalNetwork=isNTOSOM || ((state==='WA'||state==='TAS') && /conditional|with.conditions|review/i.test(selectedFolder) && !/without.conditions/i.test(selectedFolder));
           const isNTRoadTrain=(state==='NT' && /^Road Train$/i.test(selectedFolder));
           const files=(await hvListFiles(state+'/'+selectedFolder,signal)).filter(f=>{
             if(!/\.geojson$/i.test(f.name))return false;
               if(isNTRoadTrain)return /NT_RoadTrains_QuadOrSmaller_(Approved|Conditional)_part\d+\.geojson$/i.test(f.name);
+              if(isNTOSOM)return /^NT_OSOM_Conditional_part\d+\.geojson$/i.test(f.name);
             if(/restricted|unclassified|asset|point|polygon/i.test(f.name))return false;
             if(isConditionalNetwork){
               // PMSEMI master export uses access-class names rather than 'Conditional'.
