@@ -1131,7 +1131,74 @@ header h1 { flex: 1 1 180px; }
       }
     };
 
-    window.planRoute = async function() {
+    function networkForVehicle() {
+      const combo = (document.getElementById('combo').value || '').toLowerCase();
+      const jur = document.getElementById('jurisdiction').value;
+      const length = Number(document.getElementById('length').value) || 0;
+      const isRoadTrain = /roadtrain|rt30|rt365|rt535|atriple|abtriple|btriple|adouble/.test(combo) || length >= 30;
+      const isBDouble = /bdouble|b23|b26/.test(combo) || (length >= 23 && length < 30);
+      if (jur === 'nt' || jur === 'all') {
+        if (isRoadTrain) return { state: 'NT', folder: 'Road Train' };
+        if (isBDouble) return { state: 'NT', folder: 'Road Train' };
+      }
+      if (jur === 'wa') return { state: 'WA', folder: isRoadTrain ? 'Road Train' : 'B-double' };
+      if (isRoadTrain) return { state: 'NT', folder: 'Road Train' };
+      if (isBDouble) return { state: 'NSW', folder: 'B25-B26' };
+      return null;
+    }
+
+    async function ensureNetworkForVehicle() {
+      const target = networkForVehicle();
+      if (!target) return null;
+      const stateSel = document.getElementById('networkState');
+      const folderSel = document.getElementById('nswFolder');
+      if (stateSel.value !== target.state) {
+        stateSel.value = target.state;
+        stateSel.dispatchEvent(new Event('change'));
+        await new Promise(r => setTimeout(r, 800));
+      }
+      if (folderSel.value !== target.folder) {
+        const opt = Array.from(folderSel.options).find(o => o.value === target.folder || o.textContent === target.folder);
+        if (opt) folderSel.value = opt.value;
+      }
+      if (!hvLoaded || hvLoaded.state !== target.state) {
+        document.getElementById('loadHostedNetwork').click();
+        await new Promise(r => setTimeout(r, 2500));
+      }
+      return target;
+    }
+
+    function routeNetworkCoverage(coords) {
+      if (!hvSources.length) return null;
+      let on = 0, total = 0;
+      const step = Math.max(1, Math.floor(coords.length / 80));
+      for (let i = 0; i < coords.length; i += step) {
+        total++;
+        const [lon, lat] = coords[i];
+        let near = false;
+        for (const id of hvSources) {
+          const src = map.getSource(id);
+          const data = src && src._data;
+          if (!data || !data.features) continue;
+          for (const f of data.features) {
+            const geom = f.geometry;
+            if (!geom) continue;
+            const lines = geom.type === 'LineString' ? [geom.coordinates] : geom.type === 'MultiLineString' ? geom.coordinates : [];
+            for (const line of lines) {
+              for (let j = 0; j < line.length; j += Math.max(1, Math.floor(line.length / 20))) {
+                const d = Math.hypot(line[j][0] - lon, line[j][1] - lat);
+                if (d < 0.002) { near = true; break; }
+              }
+              if (near) break;
+            }
+            if (near) break;
+          }
+          if (near) break;
+        }
+        if (near) on++;
+      }
+      return total ? Math.round((on / total) * 100) : null;
+    }
       const startStr = document.getElementById('start').value.trim();
       const endStr = document.getElementById('end').value.trim();
       const info = document.getElementById('infoBar');
@@ -1153,6 +1220,8 @@ header h1 { flex: 1 1 180px; }
         return;
       }
 
+      info.textContent = 'Loading matching network overlay…';
+      const matched = await ensureNetworkForVehicle();
       info.textContent = 'Calculating route…';
 
       // GraphHopper free tier only allows car / bike / foot profiles.
@@ -1186,6 +1255,10 @@ header h1 { flex: 1 1 180px; }
 
         window.currentRoute = routeCoords;
         drawRoute(routeCoords);
+        const coverage = routeNetworkCoverage(routeCoords);
+        const coverageNote = coverage == null
+          ? (matched ? 'Network overlay loading — coverage check pending.' : 'No matching network overlay loaded.')
+          : coverage + '% of route samples are on the loaded network overlay.';
 
         // Fit map to route
         const bounds = new maplibregl.LngLatBounds();
@@ -1209,7 +1282,7 @@ header h1 { flex: 1 1 180px; }
 
         // Build turn-by-step directions in the side panel
         const dirPanel = document.getElementById('directionsPanel');
-        let directionsHtml = `<strong>Step-by-step Navigation</strong><br><small>${distanceKm} km • ~${durationHrs} hrs • H ${height}m W ${width}m L ${length}m (car profile — free GraphHopper does not support truck restrictions)</small><ol style="margin:8px 0 0 0;padding-left:18px;">`;
+        let directionsHtml = `<strong>Step-by-step Navigation</strong><br><small>${distanceKm} km • ~${durationHrs} hrs • H ${height}m W ${width}m L ${length}m <br>${coverageNote}</small><ol style="margin:8px 0 0 0;padding-left:18px;">`;
         steps.forEach(step => {
           const dist = step.distance > 1000 ? (step.distance/1000).toFixed(1)+' km' : Math.round(step.distance)+' m';
           const instr = step.maneuver.instruction || 'Continue';
@@ -1225,7 +1298,7 @@ header h1 { flex: 1 1 180px; }
           .setHTML('<div class="popup-content"><strong>Route ready</strong><br>See full step-by-step list in the panel.<br><small>Free GraphHopper plan uses car profile. True truck height/width avoidance needs a paid plan.</small></div>')
           .addTo(map);
 
-        info.textContent = `Route ready: ${startStr} → ${endStr} | ${distanceKm} km, ~${durationHrs} hrs. Step-by-step directions shown in panel.`;
+        info.textContent = `Route ready: ${startStr} → ${endStr} | ${distanceKm} km. ${coverageNote}`;
       } catch (err) {
         info.textContent = 'Routing error: ' + (err.message || 'service unavailable');
         console.error(err);
@@ -1287,8 +1360,11 @@ header h1 { flex: 1 1 180px; }
           if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
           const symbol = locationSymbols[item.category];
           if (!symbol) return;
+          const isBBQ = item.category === 'inspection_station';
+          const statusKey = 'bbq-status-' + item.id;
+          let currentStatus = isBBQ ? (localStorage.getItem(statusKey) || 'cold') : null;
           const el = document.createElement('div');
-          el.textContent = symbol;
+          el.textContent = isBBQ ? (currentStatus === 'hot' ? '🔥' : '🍖') : symbol;
           el.className='verified-map-icon'; el.style.cssText = 'font-size:15px;line-height:1;cursor:pointer;width:20px;height:20px;text-align:center;';
           const box = document.createElement('div');
           box.className = 'popup-content';
@@ -1302,6 +1378,33 @@ header h1 { flex: 1 1 180px; }
             const note = document.createElement('div');
             note.textContent = item.notes;
             box.appendChild(note);
+          }
+          if (isBBQ) {
+            const statusLine = document.createElement('div');
+            statusLine.style.fontWeight = '700';
+            statusLine.style.margin = '4px 0';
+            statusLine.textContent = currentStatus === 'hot' ? '🔥 HOT' : '🍖 COLD';
+            statusLine.style.color = currentStatus === 'hot' ? '#ef4444' : '#22c55e';
+            box.appendChild(statusLine);
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.textContent = currentStatus === 'hot' ? 'Set to Cold' : 'Set to Hot';
+            toggle.style.background = currentStatus === 'hot' ? '#22c55e' : '#ef4444';
+            toggle.style.color = '#fff';
+            toggle.style.border = 'none';
+            toggle.style.borderRadius = '6px';
+            toggle.style.padding = '6px 10px';
+            toggle.style.cursor = 'pointer';
+            toggle.addEventListener('click', () => {
+              currentStatus = currentStatus === 'hot' ? 'cold' : 'hot';
+              localStorage.setItem(statusKey, currentStatus);
+              el.textContent = currentStatus === 'hot' ? '🔥' : '🍖';
+              statusLine.textContent = currentStatus === 'hot' ? '🔥 HOT' : '🍖 COLD';
+              statusLine.style.color = currentStatus === 'hot' ? '#ef4444' : '#22c55e';
+              toggle.textContent = currentStatus === 'hot' ? 'Set to Cold' : 'Set to Hot';
+              toggle.style.background = currentStatus === 'hot' ? '#22c55e' : '#ef4444';
+            });
+            box.appendChild(toggle);
           }
           if (item.source_url && /^https:\/\//i.test(item.source_url)) {
             const link = document.createElement('a');
