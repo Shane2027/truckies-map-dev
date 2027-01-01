@@ -120,7 +120,10 @@ header h1 { flex: 1 1 180px; }
     <input type="text" id="end" placeholder="Destination or GPS">
     <div id="endSuggestions" style="background:#1e293b;border-radius:6px;max-height:120px;overflow:auto;display:none;position:absolute;z-index:10;width:calc(100% - 40px);"></div>
     <div class="location-choice" id="endChoice" hidden><button type="button" class="secondary" id="endUseLocation">⌖ Use my current location</button></div></div><button type="button" id="compactPlan" onclick="planRoute()" title="Plan route">Route →</button></div><div class="layer-toggle">
-      <button class="mini-icon" type="button" id="layerBtn" onclick="toggleLayer()" title="Switch to satellite" aria-label="Switch to satellite">▧</button><button class="mini-icon" type="button" onclick="showMyLocation()" title="Find my location" aria-label="Find my location">⌖</button>
+      <button class="mini-icon" type="button" id="layerBtn" onclick="toggleLayer('street')" title="Street map" aria-label="Street map">▤</button>
+      <button class="mini-icon" type="button" id="satBtn" onclick="toggleLayer('satellite')" title="Satellite" aria-label="Satellite">▧</button>
+      <button class="mini-icon" type="button" id="hybridBtn" onclick="toggleLayer('hybrid')" title="Hybrid (satellite + roads)" aria-label="Hybrid">◈</button>
+      <button class="mini-icon" type="button" onclick="showMyLocation()" title="Find my location" aria-label="Find my location">⌖</button>
     </div>
 
     <details id="vehicleProfile" style="margin-top:14px;border-top:1px solid #475569;padding-top:12px"><summary style="cursor:pointer;font-weight:700;padding:8px 0">🚛 Vehicle Profile</summary>
@@ -190,7 +193,8 @@ header h1 { flex: 1 1 180px; }
   <div id="networkLayers"></div>
 <p style="font-size:12px;color:#94a3b8">Route planning does not verify heavy-vehicle access.</p>
 </details>
-    <button class="secondary" id="startNavBtn" onclick="startNavigation()" style="display:none;margin-top:6px;">Start Now</button>
+    <button class="secondary" id="startNavBtn" onclick="startNavigation()" style="display:none;margin-top:6px;width:auto;min-height:36px;padding:6px 14px;">Start Now</button>
+    <button class="secondary" id="cancelRouteBtn" onclick="cancelRoute()" style="display:none;margin-top:6px;width:auto;min-height:36px;padding:6px 14px;margin-left:8px;">Cancel route</button>
     <div id="directionsPanel" style="display:none;margin-top:12px;max-height:220px;overflow:auto;background:#1e293b;border-radius:8px;padding:10px;font-size:12px;"></div>
 
       
@@ -282,17 +286,39 @@ header h1 { flex: 1 1 180px; }
       if (isCreator) marker.setDraggable(true);
       return marker;
     }
-    const streetStyle = {
+    const streetStyle = 'https://tiles.openfreemap.org/styles/liberty';
+    const satelliteStyle = {
       version: 8,
       sources: {
-        esri: {
+        satellite: {
           type: 'raster',
-          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
           tileSize: 256,
           attribution: 'Tiles © Esri'
         }
       },
-      layers: [{ id: 'esri', type: 'raster', source: 'esri', maxzoom: 19 }]
+      layers: [{ id: 'satellite', type: 'raster', source: 'satellite' }]
+    };
+    const hybridStyle = {
+      version: 8,
+      sources: {
+        satellite: {
+          type: 'raster',
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+          tileSize: 256,
+          attribution: 'Tiles © Esri'
+        },
+        labels: {
+          type: 'raster',
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'],
+          tileSize: 256,
+          attribution: 'Roads & Labels © Esri'
+        }
+      },
+      layers: [
+        { id: 'satellite', type: 'raster', source: 'satellite' },
+        { id: 'labels', type: 'raster', source: 'labels' }
+      ]
     };
 
     const map = new maplibregl.Map({
@@ -923,40 +949,12 @@ header h1 { flex: 1 1 180px; }
       document.getElementById('infoBar').textContent = `Updated ${st.name} to ${st.status.toUpperCase()}`;
     };
 
-    window.toggleLayer = function() {
-      isSatellite = !isSatellite;
-      const btn = document.getElementById('layerBtn');
-      if (isSatellite) {
-        btn.textContent = '▤'; btn.title='Switch to streets'; btn.setAttribute('aria-label','Switch to streets');
-        map.setStyle({
-          version: 8,
-          sources: {
-            satellite: {
-              type: 'raster',
-              tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-              tileSize: 256,
-              attribution: 'Tiles © Esri'
-            },
-            labels: {
-              type: 'raster',
-              tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'],
-              tileSize: 256,
-              attribution: 'Roads & Labels © Esri'
-            }
-          },
-          layers: [
-            { id: 'satellite', type: 'raster', source: 'satellite' },
-            { id: 'labels', type: 'raster', source: 'labels' }
-          ]
-        });
-      } else {
-        btn.textContent = '▧'; btn.title='Switch to satellite'; btn.setAttribute('aria-label','Switch to satellite');
-        map.setStyle(streetStyle);
-      }
-      // Re-add layers and markers after style load
+    window.toggleLayer = function(mode) {
+      const styles = { street: streetStyle, satellite: satelliteStyle, hybrid: hybridStyle };
+      const next = styles[mode] || streetStyle;
+      map.setStyle(next);
       map.once('style.load', () => {
         addMarkers();
-        // Bypass markers removed pending verification.
         if (window.currentRoute) drawRoute(window.currentRoute);
       });
     };
@@ -988,7 +986,23 @@ header h1 { flex: 1 1 180px; }
       }
     }
 
-    let suggestTimer = null;
+    document.getElementById('start').addEventListener('input', e => showSuggestions(e.target, 'startSuggestions'));
+    document.getElementById('end').addEventListener('input', e => showSuggestions(e.target, 'endSuggestions'));
+    document.getElementById('start').addEventListener('blur', () => setTimeout(() => document.getElementById('startSuggestions').style.display='none', 200));
+    document.getElementById('end').addEventListener('blur', () => setTimeout(() => document.getElementById('endSuggestions').style.display='none', 200));
+
+    window.cancelRoute = function() {
+      if (map.getLayer('route-line')) map.removeLayer('route-line');
+      if (map.getSource('route')) map.removeSource('route');
+      window.currentRoute = null;
+      window.currentSteps = null;
+      document.getElementById('directionsPanel').style.display = 'none';
+      document.getElementById('startNavBtn').style.display = 'none';
+      document.getElementById('cancelRouteBtn').style.display = 'none';
+      document.getElementById('startNavBtn').textContent = 'Start Now';
+      document.getElementById('startNavBtn').disabled = false;
+      document.getElementById('infoBar').textContent = 'Route cancelled.';
+    };
     window.showSuggestions = function(input, listId) {
       clearTimeout(suggestTimer);
       const q = input.value.trim();
@@ -1190,7 +1204,7 @@ header h1 { flex: 1 1 180px; }
         directionsHtml += '</ol>';
         dirPanel.innerHTML = directionsHtml;
         dirPanel.style.display = 'block';
-        document.getElementById('startNavBtn').style.display = 'block';
+        document.getElementById('startNavBtn').style.display = 'inline-block'; document.getElementById('cancelRouteBtn').style.display = 'inline-block';
 
         new maplibregl.Popup({ closeOnClick: false, maxWidth: '280px' })
           .setLngLat(start)
