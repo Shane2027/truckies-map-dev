@@ -101,7 +101,7 @@ header h1 { flex: 1 1 180px; }
   <header>
     <h1>🚛 Truckies Atlas AU</h1>
     <button id="plannerToggle" type="button" aria-controls="plannerPanel" aria-expanded="true">Hide Planner</button>
-    <button id="memberButton" type="button" class="secondary">👤 Sign in</button><span class="badge">PROTOTYPE</span>
+    <button id="memberButton" type="button" class="secondary">👤 Sign in</button>
   </header>
 
   <dialog id="memberDialog" aria-labelledby="memberTitle"><form method="dialog" class="member-close"><button type="submit" aria-label="Close">✕</button></form><h2 id="memberTitle">🚛 Truckies Map Account</h2><p>Sign in or create an account. Free maps and reporting are available now. Premium routing is coming soon.</p><form id="memberForm"><label for="memberEmail">Email</label><input id="memberEmail" type="email" autocomplete="email" required><label for="memberPassword">Password</label><input id="memberPassword" type="password" minlength="6" autocomplete="current-password" required><div class="member-actions"><button type="submit" id="memberSignIn">Sign in</button><button type="button" class="secondary" id="memberSignUp">Create account</button></div></form><div id="membershipPanel" class="membership-panel"><h3>Membership</h3><p id="membershipTier">Guest: Free map access</p><details class="membership-options"><summary>View membership options</summary><div><strong>Free</strong><small>Locations, road reports and basic routes</small></div><div><strong>Premium</strong><small>Advanced truck routing and navigation: coming soon</small></div><div><strong>Administrator</strong><small>Location approvals and marker management</small></div></details><button type="button" id="premiumInterest" class="secondary">Premium information</button><p id="premiumInfo" hidden>Premium subscriptions are not accepting payments yet. Vehicle-specific routing must be built and tested first.</p></div><button type="button" class="secondary" id="memberSignOut" hidden>Sign out</button><p id="memberMessage" role="status" aria-live="polite"></p></dialog>
@@ -176,12 +176,7 @@ header h1 { flex: 1 1 180px; }
       </label>
     </div>
     <details id="networkTools"><summary>🛣️ Heavy Vehicle Networks</summary>
-<p>Load official GeoJSON line data for an advisory overlay. Network approval depends on vehicle type, conditions and current notices.</p>
-<a href="https://maps.nhvr.gov.au/" target="_blank" rel="noopener noreferrer">NHVR network map (QLD, NSW, VIC, SA, ACT and other supported networks)</a>
-<a href="https://support.nhvr.gov.au/en/articles/18312541-how-to-download-nhvr-network-data" target="_blank" rel="noopener noreferrer">How to download NHVR network data</a>
-<a href="https://portal-mainroads.opendata.arcgis.com/pages/hvs-networks" target="_blank" rel="noopener noreferrer">Main Roads WA RAV network data</a>
-<a href="https://nt.gov.au/driving/heavy" target="_blank" rel="noopener noreferrer">NT heavy vehicles</a>
-<a href="https://www.transport.tas.gov.au/road/vehicles/heavy_vehicles" target="_blank" rel="noopener noreferrer">Tasmania heavy vehicles</a>
+<p style="font-size:13px;line-height:1.5;margin:9px 0 15px;color:#cbd5e1">Road network overlays are for general guidance only. Green and orange lines do not guarantee access for your vehicle or load. Check current official route approvals, permits, notices, restrictions and road conditions before travelling.</p>
 <label for="networkState">State / territory</label><select id="networkState"><option>QLD</option><option>NSW</option><option>VIC</option><option>SA</option><option>WA</option><option>NT</option><option>TAS</option><option>ACT</option></select>
   <label for="nswFolder" id="nswFolderLabel" hidden>Uploaded network folder</label><select id="nswFolder" hidden><option value="">Choose NSW folder</option></select>
   <button type="button" id="loadHostedNetwork">Load selected network from Supabase</button>
@@ -189,7 +184,7 @@ header h1 { flex: 1 1 180px; }
   <button type="button" class="secondary" id="clearNetwork">Unload network</button>
   <p id="networkStatus" role="status" aria-live="polite">Select QLD and a network, then load. Files remain safely hosted in Supabase.</p>
   <div id="networkLayers"></div>
-<p>Advisory overlays only. Plan Route still uses ordinary routing and does not validate heavy-vehicle access.</p>
+<p style="font-size:12px;color:#94a3b8">Route planning does not verify heavy-vehicle access.</p>
 </details>
     <button class="secondary" id="startNavBtn" onclick="startNavigation()" style="display:none;margin-top:6px;">Start Now</button>
     <div id="directionsPanel" style="display:none;margin-top:12px;max-height:220px;overflow:auto;background:#1e293b;border-radius:8px;padding:10px;font-size:12px;"></div>
@@ -255,7 +250,7 @@ header h1 { flex: 1 1 180px; }
         <p id="adminMessage" role="status" aria-live="polite" style="font-size:12px;margin-top:8px"></p>
       </section>
     <div class="disclaimer">
-      Indicative only. Always confirm with the official NHVR National Network Map (maps.nhvr.gov.au) and state authorities. Route follows real roads via OSRM. Production version will pull live NHVR approved networks. Unverified preloaded locations have been removed. Manually added points are not independently verified. No route is confirmed as heavy-vehicle approved by this prototype.
+      Legal notice: Truckies Map provides advisory route and location information only, which may be incomplete or outdated. It does not grant road access or replace official approvals. Drivers and operators must verify current permits, notices, vehicle dimensions and mass limits, route restrictions, road conditions and any required escorts with the relevant authorities before travel. Use at your own risk.
     </div>
   </div>
 
