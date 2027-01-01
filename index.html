@@ -152,8 +152,12 @@ header h1 { flex: 1 1 180px; }
       <option value="roadtrain">Road Train</option>
       <option value="pbs">PBS</option>
     </optgroup></select>
-    <label for="length">Overall Length (m)</label>
-    <input type="number" id="length" value="26" min="12" max="53.5" step="0.5">
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+      <div style="flex:1 1 90px;min-width:0"><label for="length">Length (m)</label><input type="number" id="length" value="26" min="1" max="100" step="0.1" style="width:100%;box-sizing:border-box"></div>
+      <div style="flex:1 1 90px;min-width:0"><label for="vehicleWidth">Width (m)</label><input type="number" id="vehicleWidth" value="2.5" min="0.5" max="15" step="0.01" style="width:100%;box-sizing:border-box"></div>
+      <div style="flex:1 1 90px;min-width:0"><label for="vehicleHeight">Height (m)</label><input type="number" id="vehicleHeight" value="4.3" min="1" max="15" step="0.01" style="width:100%;box-sizing:border-box"></div>
+    </div>
+    <p id="vehicleOverlayAdvice" role="status" aria-live="polite" style="font-size:12px;line-height:1.4;color:#fbbf24;margin:8px 0">Select a network to compare your vehicle profile with the overlay type.</p>
     <label for="jurisdiction">Jurisdiction Focus</label>
     <select id="jurisdiction">
       <option value="all">All (NHVR + WA + NT)</option>
@@ -1587,6 +1591,30 @@ map.on('load', () => {
   
     // Hosted network loader. One state/class at a time, sequential files, abort on switch.
     const hvStatus=document.getElementById('networkStatus');
+    function updateVehicleOverlayAdvice(){
+      const advice=document.getElementById('vehicleOverlayAdvice');
+      const width=Number(document.getElementById('vehicleWidth').value);
+      const height=Number(document.getElementById('vehicleHeight').value);
+      const length=Number(document.getElementById('length').value);
+      const combo=document.getElementById('combo').value.toLowerCase();
+      const folder=document.getElementById('nswFolder').value.toLowerCase();
+      if(![width,height,length].every(Number.isFinite)||width<=0||height<=0||length<=0){advice.textContent='Enter valid positive length, width and height.';return;}
+      const osom=/oversize|osom/.test(folder);
+      const roadtrain=/road train|roadtrain/.test(folder);
+      const rtVehicle=/roadtrain|rt30|rt365|rt535|triple|adouble|btriple|abtriple|atriple/.test(combo);
+      const dimensionReview=width>2.5;
+      let message='Overlay is advisory only; check vehicle-specific access and restrictions.';
+      if(osom)message='OSOM overlay selected: conditional routes only. Confirm movement-specific permit/notice, width, height, mass, escorts and clearances.';
+      else if(roadtrain)message=rtVehicle?'Road-train overlay selected. Check configuration, length, access conditions and permits.':'Road-train overlay selected; this vehicle profile is not automatically matched to its access class.';
+      if(dimensionReview&&!osom)message+=' Width above 2.5 m: check applicable oversize requirements and OSOM network.';
+      advice.textContent=message;
+    }
+    ['combo','length','vehicleWidth','vehicleHeight','networkState','nswFolder'].forEach(id=>{
+      document.getElementById(id).addEventListener('change',updateVehicleOverlayAdvice);
+      if(['length','vehicleWidth','vehicleHeight'].includes(id))document.getElementById(id).addEventListener('input',updateVehicleOverlayAdvice);
+    });
+    updateVehicleOverlayAdvice();
+
     const hvButton=document.getElementById('loadHostedNetwork');
     const hvVisible=document.getElementById('hostedNetworkVisible');
     const hvList=document.getElementById('networkLayers');
@@ -1697,6 +1725,7 @@ map.on('load', () => {
         if(signal.aborted||generation!==hvGeneration)return;
         hvLoaded={state,type};
         hvStatus.textContent='Loaded '+completed+' / '+files.length+' network parts from Supabase. '+(isNTRoadTrain?'NT: green = source-labelled approved; orange = conditional (including driver-confirmed roads pending documentary verification). ':'')+(isConditionalNetwork?'AMBER: conditional/review roads. Check applicable permits and restrictions. ':'')+'Advisory overlay only.';
+        updateVehicleOverlayAdvice();
       }catch(err){
         if(err.name!=='AbortError'&&generation===hvGeneration){
           hvUnload();hvStatus.textContent='Network not loaded: '+err.message;
