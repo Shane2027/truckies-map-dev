@@ -124,6 +124,7 @@ header h1 { flex: 1 1 180px; }
       <button class="mini-icon" type="button" id="satBtn" onclick="toggleLayer('satellite')" title="Satellite" aria-label="Satellite">▧</button>
       <button class="mini-icon" type="button" id="hybridBtn" onclick="toggleLayer('hybrid')" title="Hybrid (satellite + roads)" aria-label="Hybrid">◈</button>
       <button class="mini-icon" type="button" onclick="showMyLocation()" title="Find my location" aria-label="Find my location">⌖</button>
+      <button class="mini-icon" type="button" onclick="centreOnMe()" title="Centre map on me" aria-label="Centre map on me" style="font-size:13px;font-weight:700">Me</button>
     </div>
 
     <details id="vehicleProfile" style="margin-top:14px;border-top:1px solid #475569;padding-top:12px"><summary style="cursor:pointer;font-weight:700;padding:8px 0">🚛 Vehicle Profile</summary>
@@ -668,6 +669,37 @@ header h1 { flex: 1 1 180px; }
         },
         (err) => {
           document.getElementById('infoBar').textContent = 'Could not get location: ' + err.message;
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    };
+
+    window.centreOnMe = function() {
+      if (!navigator.geolocation) {
+        document.getElementById('infoBar').textContent = 'Geolocation not supported by this browser.';
+        return;
+      }
+      document.getElementById('infoBar').textContent = 'Centring on your location…';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = [pos.coords.longitude, pos.coords.latitude];
+          map.flyTo({ center: coords, zoom: 14 });
+          if (userLocationMarker) userLocationMarker.remove();
+          const el = document.createElement('div');
+          el.style.width = '16px';
+          el.style.height = '16px';
+          el.style.borderRadius = '50%';
+          el.style.background = '#3b82f6';
+          el.style.border = '3px solid white';
+          el.style.boxShadow = '0 0 0 2px #3b82f6';
+          userLocationMarker = new maplibregl.Marker(el)
+            .setLngLat(coords)
+            .setPopup(new maplibregl.Popup().setHTML('<div class="popup-content"><strong>You are here</strong></div>'))
+            .addTo(map);
+          document.getElementById('infoBar').textContent = `Centred on you (±${Math.round(pos.coords.accuracy)}m)`;
+        },
+        (err) => {
+          document.getElementById('infoBar').textContent = 'Location error: ' + err.message;
         },
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
       );
