@@ -115,7 +115,8 @@ header h1 { flex: 1 1 180px; }
     <div class="route-grid"><div class="route-field"><label for="start">From</label>
     <input type="text" id="start" placeholder="Town, address or GPS">
     <div id="startSuggestions" style="background:#1e293b;border:1px solid #475569;border-radius:6px;max-height:160px;overflow:auto;display:none;position:fixed;z-index:2000;min-width:220px;"></div>
-    <div class="location-choice" id="startChoice" hidden><button type="button" class="secondary" id="startUseLocation">⌖ Use my current location</button></div></div>
+    <button type="button" class="secondary" id="startFromMe" style="margin-top:6px;font-size:13px">⌖ Start from my location</button>
+    </div>
     <div class="route-field"><label for="end">To</label>
     <input type="text" id="end" placeholder="Destination or GPS">
     <div id="endSuggestions" style="background:#1e293b;border:1px solid #475569;border-radius:6px;max-height:160px;overflow:auto;display:none;position:fixed;z-index:2000;min-width:220px;"></div>
@@ -1029,8 +1030,18 @@ header h1 { flex: 1 1 180px; }
     let suggestTimer = null;
     document.getElementById('start').addEventListener('input', e => showSuggestions(e.target, 'startSuggestions'));
     document.getElementById('end').addEventListener('input', e => showSuggestions(e.target, 'endSuggestions'));
+    document.getElementById('mapSearchInput').addEventListener('input', e => showSuggestions(e.target, 'mapSearchResults'));
     document.getElementById('start').addEventListener('blur', () => setTimeout(() => document.getElementById('startSuggestions').style.display='none', 200));
     document.getElementById('end').addEventListener('blur', () => setTimeout(() => document.getElementById('endSuggestions').style.display='none', 200));
+    document.getElementById('mapSearchInput').addEventListener('blur', () => setTimeout(() => { const el=document.getElementById('mapSearchResults'); if(el) el.style.display='none'; }, 200));
+    document.getElementById('startFromMe').addEventListener('click', () => {
+      if (!navigator.geolocation) { document.getElementById('infoBar').textContent = 'Location unavailable.'; return; }
+      document.getElementById('infoBar').textContent = 'Getting your location for start…';
+      navigator.geolocation.getCurrentPosition(pos => {
+        document.getElementById('start').value = pos.coords.latitude.toFixed(6) + ', ' + pos.coords.longitude.toFixed(6);
+        document.getElementById('infoBar').textContent = 'Start set to your current location.';
+      }, err => document.getElementById('infoBar').textContent = 'Location error: ' + err.message, { enableHighAccuracy: true, timeout: 15000 });
+    });
 
     window.cancelRoute = function() {
       if (map.getLayer('route-line')) map.removeLayer('route-line');
@@ -1086,27 +1097,28 @@ header h1 { flex: 1 1 180px; }
     };
 
     async function geocode(place) {
-      // Support direct lat,lon input (from My Location)
       const coordMatch = place.match(/^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)$/);
-      if (coordMatch) {
-        return [parseFloat(coordMatch[2]), parseFloat(coordMatch[1])];
-      }
-      // Try multiple query formats for better match on shops/addresses
-      const queries = [
-        place + ', Australia',
-        place + ', QLD, Australia',
-        place + ', Queensland, Australia',
-        place
-      ];
+      if (coordMatch) return [parseFloat(coordMatch[2]), parseFloat(coordMatch[1])];
+      const qLower = place.toLowerCase();
+      const preferTas = /tasmania|\btas\b/.test(qLower);
+      const queries = preferTas
+        ? [place + ', Tasmania, Australia', 'Hobart, Tasmania, Australia', place]
+        : [place + ', Australia', place];
       for (const q of queries) {
-        const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=3&countrycodes=au`;
+        const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=5&countrycodes=au`;
         const res = await fetch(url, { headers: { 'Accept-Language': 'en' } });
         const data = await res.json();
-        if (data && data.length > 0) {
-          return [parseFloat(data[0].lon), parseFloat(data[0].lat)];
+        if (data && data.length) {
+          const hit = preferTas ? (data.find(d => /tasmania/i.test(d.display_name)) || data[0]) : data[0];
+          return [parseFloat(hit.lon), parseFloat(hit.lat)];
         }
       }
       return null;
+    }
+    function isTasmania(coords) {
+      if (!coords) return false;
+      const [lon, lat] = coords;
+      return lat < -39.5 && lat > -44 && lon > 143.5 && lon < 149;
     }
 
     window.startNavigation = function() {
@@ -1260,31 +1272,62 @@ header h1 { flex: 1 1 180px; }
       // GraphHopper free tier only allows car / bike / foot profiles.
       // Paid plans unlock truck / small_truck and height/width restrictions.
       const GRAPHHOPPER_KEY = 'b624b18c-0032-4c4e-b21f-59b1449e5d61';
-      const url = new URL('https://graphhopper.com/api/1/route');
-      url.searchParams.set('point', `${start[1]},${start[0]}`);
-      url.searchParams.append('point', `${end[1]},${end[0]}`);
-      url.searchParams.set('profile', 'car');
-      url.searchParams.set('points_encoded', 'false');
-      url.searchParams.set('instructions', 'true');
-      url.searchParams.set('key', GRAPHHOPPER_KEY);
+      const MELBOURNE_FERRY = [144.927, -37.843];
+      const DEVONPORT_FERRY = [146.366, -41.178];
+      const toTas = isTasmania(end) && !isTasmania(start);
+      const fromTas = isTasmania(start) && !isTasmania(end);
+      const ferryNote = (toTas || fromTas)
+        ? 'Ferry required: Spirit of Tasmania between Melbourne (Station Pier) and Devonport. Book separately. Road directions cover the land legs only.'
+        : '';
 
+      async function fetchLeg(a, b) {
+        const legUrl = new URL('https://graphhopper.com/api/1/route');
+        legUrl.searchParams.set('point', `${a[1]},${a[0]}`);
+        legUrl.searchParams.append('point', `${b[1]},${b[0]}`);
+        legUrl.searchParams.set('profile', 'car');
+        legUrl.searchParams.set('points_encoded', 'false');
+        legUrl.searchParams.set('instructions', 'true');
+        legUrl.searchParams.set('key', GRAPHHOPPER_KEY);
+        const res = await fetch(legUrl);
+        if (!res.ok) throw new Error('Routing service returned ' + res.status);
+        const data = await res.json();
+        if (!data.paths || !data.paths.length) throw new Error('No route found');
+        return data.paths[0];
+      }
+
+      let path, routeCoords, steps, distanceKm, durationHrs;
       try {
-        const routeRes = await fetch(url);
-        if (!routeRes.ok) {
-          const errText = await routeRes.text();
-          throw new Error('Routing service returned ' + routeRes.status + (errText ? ': ' + errText.slice(0, 120) : ''));
-        }
-        const routeData = await routeRes.json();
-
-        if (!routeData.paths || routeData.paths.length === 0) {
-          info.textContent = 'No route found. Try different locations.';
-          return;
-        }
-
-        const path = routeData.paths[0];
-        const routeCoords = path.points.coordinates;
-        const distanceKm = (path.distance / 1000).toFixed(0);
-        const durationHrs = (path.time / 3600000).toFixed(1);
+      if (toTas) {
+        info.textContent = 'Routing to Melbourne ferry, then Devonport to destination…';
+        const leg1 = await fetchLeg(start, MELBOURNE_FERRY);
+        const leg2 = await fetchLeg(DEVONPORT_FERRY, end);
+        routeCoords = leg1.points.coordinates.concat(leg2.points.coordinates);
+        const totalDist = leg1.distance + leg2.distance;
+        const totalTime = leg1.time + leg2.time;
+        distanceKm = (totalDist / 1000).toFixed(0);
+        durationHrs = (totalTime / 3600000).toFixed(1);
+        const s1 = (leg1.instructions || []).map(inst => ({ maneuver: { location: leg1.points.coordinates[Math.min(inst.interval?.[0]||0, leg1.points.coordinates.length-1)], instruction: inst.text||'Continue' }, distance: inst.distance||0 }));
+        const s2 = (leg2.instructions || []).map(inst => ({ maneuver: { location: leg2.points.coordinates[Math.min(inst.interval?.[0]||0, leg2.points.coordinates.length-1)], instruction: inst.text||'Continue' }, distance: inst.distance||0 }));
+        steps = s1.concat([{ maneuver: { location: MELBOURNE_FERRY, instruction: 'Take Spirit of Tasmania ferry to Devonport (book separately)' }, distance: 0 }], s2);
+      } else if (fromTas) {
+        info.textContent = 'Routing to Devonport ferry, then Melbourne to destination…';
+        const leg1 = await fetchLeg(start, DEVONPORT_FERRY);
+        const leg2 = await fetchLeg(MELBOURNE_FERRY, end);
+        routeCoords = leg1.points.coordinates.concat(leg2.points.coordinates);
+        const totalDist = leg1.distance + leg2.distance;
+        const totalTime = leg1.time + leg2.time;
+        distanceKm = (totalDist / 1000).toFixed(0);
+        durationHrs = (totalTime / 3600000).toFixed(1);
+        const s1 = (leg1.instructions || []).map(inst => ({ maneuver: { location: leg1.points.coordinates[Math.min(inst.interval?.[0]||0, leg1.points.coordinates.length-1)], instruction: inst.text||'Continue' }, distance: inst.distance||0 }));
+        const s2 = (leg2.instructions || []).map(inst => ({ maneuver: { location: leg2.points.coordinates[Math.min(inst.interval?.[0]||0, leg2.points.coordinates.length-1)], instruction: inst.text||'Continue' }, distance: inst.distance||0 }));
+        steps = s1.concat([{ maneuver: { location: DEVONPORT_FERRY, instruction: 'Take Spirit of Tasmania ferry to Melbourne (book separately)' }, distance: 0 }], s2);
+      } else {
+        path = await fetchLeg(start, end);
+        routeCoords = path.points.coordinates;
+        distanceKm = (path.distance / 1000).toFixed(0);
+        durationHrs = (path.time / 3600000).toFixed(1);
+        steps = (path.instructions || []).map(inst => ({ maneuver: { location: routeCoords[Math.min(inst.interval?.[0]||0, routeCoords.length-1)]||start, instruction: inst.text||'Continue' }, distance: inst.distance||0 }));
+      }
 
         window.currentRoute = routeCoords;
         drawRoute(routeCoords);
@@ -1293,29 +1336,14 @@ header h1 { flex: 1 1 180px; }
           ? (matched ? 'Network overlay loading — coverage check pending.' : 'No matching network overlay loaded.')
           : coverage + '% of route samples are on the loaded network overlay.';
 
-        // Fit map to route
         const bounds = new maplibregl.LngLatBounds();
         routeCoords.forEach(c => bounds.extend(c));
         map.fitBounds(bounds, { padding: 80 });
 
-        // Map GraphHopper instructions to a simple step format for navigation
-        const steps = (path.instructions || []).map(inst => {
-          const idx = inst.interval ? inst.interval[0] : 0;
-          const loc = routeCoords[Math.min(idx, routeCoords.length - 1)] || start;
-          return {
-            maneuver: {
-              location: loc,
-              instruction: inst.text || 'Continue'
-            },
-            distance: inst.distance || 0,
-            name: inst.street_name || ''
-          };
-        });
         window.currentSteps = steps;
 
-        // Build turn-by-step directions in the side panel
         const dirPanel = document.getElementById('directionsPanel');
-        let directionsHtml = `<strong>Step-by-step Navigation</strong><br><small>${distanceKm} km • ~${durationHrs} hrs • H ${height}m W ${width}m L ${length}m <br>${coverageNote}</small><ol style="margin:8px 0 0 0;padding-left:18px;">`;
+        let directionsHtml = `<strong>Step-by-step Navigation</strong><br><small>${distanceKm} km • ~${durationHrs} hrs • H ${height}m W ${width}m L ${length}m<br>${coverageNote}${ferryNote ? '<br><strong>' + ferryNote + '</strong>' : ''}</small><ol style="margin:8px 0 0 0;padding-left:18px;">`;
         steps.forEach(step => {
           const dist = step.distance > 1000 ? (step.distance/1000).toFixed(1)+' km' : Math.round(step.distance)+' m';
           const instr = step.maneuver.instruction || 'Continue';
@@ -1326,12 +1354,7 @@ header h1 { flex: 1 1 180px; }
         dirPanel.style.display = 'block';
         document.getElementById('startNavBtn').style.display = 'inline-block'; document.getElementById('cancelRouteBtn').style.display = 'inline-block';
 
-        new maplibregl.Popup({ closeOnClick: false, maxWidth: '280px' })
-          .setLngLat(start)
-          .setHTML('<div class="popup-content"><strong>Route ready</strong><br>See full step-by-step list in the panel.<br><small>Free GraphHopper plan uses car profile. True truck height/width avoidance needs a paid plan.</small></div>')
-          .addTo(map);
-
-        info.textContent = `Route ready: ${startStr} → ${endStr} | ${distanceKm} km. ${coverageNote}`;
+        info.textContent = `Route ready: ${startStr} → ${endStr} | ${distanceKm} km. ${coverageNote} ${ferryNote}`;
       } catch (err) {
         info.textContent = 'Routing error: ' + (err.message || 'service unavailable');
         console.error(err);
