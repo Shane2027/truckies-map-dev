@@ -1125,17 +1125,15 @@ header h1 { flex: 1 1 180px; }
         return;
       }
 
-      info.textContent = 'Calculating truck route…';
+      info.textContent = 'Calculating route…';
 
-      // GraphHopper truck routing (replace YOUR_GRAPHHOPPER_KEY)
+      // GraphHopper free tier only allows car / bike / foot profiles.
+      // Paid plans unlock truck / small_truck and height/width restrictions.
       const GRAPHHOPPER_KEY = 'b624b18c-0032-4c4e-b21f-59b1449e5d61';
       const url = new URL('https://graphhopper.com/api/1/route');
       url.searchParams.set('point', `${start[1]},${start[0]}`);
       url.searchParams.append('point', `${end[1]},${end[0]}`);
-      url.searchParams.set('vehicle', 'truck');
-      url.searchParams.set('height', height);
-      url.searchParams.set('length', length);
-      url.searchParams.set('width', width);
+      url.searchParams.set('profile', 'car');
       url.searchParams.set('points_encoded', 'false');
       url.searchParams.set('instructions', 'true');
       url.searchParams.set('key', GRAPHHOPPER_KEY);
@@ -1149,7 +1147,7 @@ header h1 { flex: 1 1 180px; }
         const routeData = await routeRes.json();
 
         if (!routeData.paths || routeData.paths.length === 0) {
-          info.textContent = 'No truck route found. Try different locations or check vehicle dimensions.';
+          info.textContent = 'No route found. Try different locations.';
           return;
         }
 
@@ -1183,7 +1181,7 @@ header h1 { flex: 1 1 180px; }
 
         // Build turn-by-step directions in the side panel
         const dirPanel = document.getElementById('directionsPanel');
-        let directionsHtml = `<strong>Step-by-step Navigation (truck)</strong><br><small>${distanceKm} km • ~${durationHrs} hrs • H ${height}m W ${width}m L ${length}m</small><ol style="margin:8px 0 0 0;padding-left:18px;">`;
+        let directionsHtml = `<strong>Step-by-step Navigation</strong><br><small>${distanceKm} km • ~${durationHrs} hrs • H ${height}m W ${width}m L ${length}m (car profile — free GraphHopper does not support truck restrictions)</small><ol style="margin:8px 0 0 0;padding-left:18px;">`;
         steps.forEach(step => {
           const dist = step.distance > 1000 ? (step.distance/1000).toFixed(1)+' km' : Math.round(step.distance)+' m';
           const instr = step.maneuver.instruction || 'Continue';
@@ -1196,7 +1194,7 @@ header h1 { flex: 1 1 180px; }
 
         new maplibregl.Popup({ closeOnClick: false, maxWidth: '280px' })
           .setLngLat(start)
-          .setHTML('<div class="popup-content"><strong>Truck route ready</strong><br>See full step-by-step list in the panel.</div>')
+          .setHTML('<div class="popup-content"><strong>Route ready</strong><br>See full step-by-step list in the panel.<br><small>Free GraphHopper plan uses car profile. True truck height/width avoidance needs a paid plan.</small></div>')
           .addTo(map);
 
         info.textContent = `Route ready: ${startStr} → ${endStr} | ${distanceKm} km, ~${durationHrs} hrs. Step-by-step directions shown in panel.`;
