@@ -1199,6 +1199,7 @@ header h1 { flex: 1 1 180px; }
       }
       return total ? Math.round((on / total) * 100) : null;
     }
+    window.planRoute = async function() {
       const startStr = document.getElementById('start').value.trim();
       const endStr = document.getElementById('end').value.trim();
       const info = document.getElementById('infoBar');
