@@ -1647,8 +1647,10 @@ map.on('load', () => {
       hvButton.disabled=true;hvStatus.textContent='Finding '+state+'/'+selectedFolder+' files…';
       try{
         const isConditionalNetwork=(state==='WA'||state==='TAS') && /conditional|with.conditions|review/i.test(selectedFolder) && !/without.conditions/i.test(selectedFolder);
+          const isNTRoadTrain=(state==='NT' && /^Road Train$/i.test(selectedFolder));
           const files=(await hvListFiles(state+'/'+selectedFolder,signal)).filter(f=>{
             if(!/\.geojson$/i.test(f.name))return false;
+              if(isNTRoadTrain)return /NT_RoadTrains_QuadOrSmaller_(Approved|Conditional)_part\d+\.geojson$/i.test(f.name);
             if(/restricted|unclassified|asset|point|polygon/i.test(f.name))return false;
             if(isConditionalNetwork){
               // PMSEMI master export uses access-class names rather than 'Conditional'.
@@ -1689,7 +1691,7 @@ map.on('load', () => {
           // MapLibre fetches/parses in its workers; no response.text or JSON.parse here.
           map.addSource(id,{type:'geojson',data:url});
           hvSources.push(id);
-          map.addLayer({id,type:'line',source:id,layout:{visibility:hvVisible.checked?'visible':'none'},paint:{'line-color':isConditionalNetwork?'#f59e0b':'#a855f7','line-width':2,'line-opacity':0.8}});
+          map.addLayer({id,type:'line',source:id,layout:{visibility:hvVisible.checked?'visible':'none'},paint:{'line-color':isNTRoadTrain?(/conditional/i.test(f.name)?'#f59e0b':'#22c55e'):(isConditionalNetwork?'#f59e0b':'#a855f7'),'line-width':2,'line-opacity':0.8}});
           await hvWaitSource(id,signal,generation);
           completed++;
           // Yield to browser between files, keeping the interface responsive.
@@ -1697,7 +1699,7 @@ map.on('load', () => {
         }
         if(signal.aborted||generation!==hvGeneration)return;
         hvLoaded={state,type};
-        hvStatus.textContent='Loaded '+completed+' / '+files.length+' network parts from Supabase. '+(isConditionalNetwork?'AMBER: conditional/review roads. Check the applicable movement permit, route, pilot/escort requirements and restrictions before travel. ':'')+'Advisory overlay only.';
+        hvStatus.textContent='Loaded '+completed+' / '+files.length+' network parts from Supabase. '+(isNTRoadTrain?'NT: green = source-labelled approved; orange = conditional (including driver-confirmed roads pending documentary verification). ':'')+(isConditionalNetwork?'AMBER: conditional/review roads. Check applicable permits and restrictions. ':'')+'Advisory overlay only.';
       }catch(err){
         if(err.name!=='AbortError'&&generation===hvGeneration){
           hvUnload();hvStatus.textContent='Network not loaded: '+err.message;
