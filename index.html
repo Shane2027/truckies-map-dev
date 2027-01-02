@@ -104,7 +104,7 @@ header h1 { flex: 1 1 180px; }
     <button id="memberButton" type="button" class="secondary">👤 Sign in</button>
   </header>
 
-  <dialog id="memberDialog" aria-labelledby="memberTitle"><form method="dialog" class="member-close"><button type="submit" aria-label="Close">✕</button></form><h2 id="memberTitle">🚛 Truckies Map Account</h2><p>Sign in or create an account. Visitors can view locations and use basic routing. Premium will be offered as a monthly subscription.</p><form id="memberForm"><label for="memberEmail">Email</label><input id="memberEmail" type="email" autocomplete="email" required><label for="memberPassword">Password</label><input id="memberPassword" type="password" minlength="6" autocomplete="current-password" required><div class="member-actions"><button type="submit" id="memberSignIn">Sign in</button><button type="button" class="secondary" id="memberSignUp">Create account</button></div></form><div id="membershipPanel" class="membership-panel"><h3>Membership</h3><p id="membershipTier">Guest: Free map access</p><details class="membership-options"><summary>View membership options</summary><div><strong>Free</strong><small>Locations, road reports and basic routes</small></div><div><strong>Premium</strong><small>Monthly membership: vehicle network tools, location suggestions and road reports. Truck-safe routing coming soon</small></div><div><strong>Administrator</strong><small>Location approvals and marker management</small></div></details><button type="button" id="premiumInterest" class="secondary">Premium information</button><p id="premiumInfo" hidden>Premium will be a monthly recurring subscription. Checkout is not active yet. No payment will be taken until secure billing is configured and tested.</p></div><button type="button" class="secondary" id="memberSignOut" hidden>Sign out</button><p id="memberMessage" role="status" aria-live="polite"></p></dialog>
+  <dialog id="memberDialog" aria-labelledby="memberTitle"><form method="dialog" class="member-close"><button type="submit" aria-label="Close">✕</button></form><h2 id="memberTitle">🚛 Truckies Map Account</h2><p>Sign in or create an account. Visitors can view locations and use basic routing. Premium will be offered as a monthly subscription.</p><form id="memberForm"><label for="memberEmail">Email</label><input id="memberEmail" type="email" autocomplete="email" required><label for="memberPassword">Password</label><input id="memberPassword" type="password" minlength="6" autocomplete="current-password" required><div class="member-actions"><button type="submit" id="memberSignIn">Sign in</button><button type="button" class="secondary" id="memberSignUp">Create account</button></div></form><div id="membershipPanel" class="membership-panel"><h3>Membership</h3><p id="membershipTier">Guest: Free map access</p><details class="membership-options"><summary>View membership options</summary><div><strong>Free</strong><small>Locations, road reports and basic routes</small></div><div><strong>Premium</strong><small>Monthly membership: vehicle network tools, location suggestions and road reports. Truck-safe routing coming soon</small></div><div><strong>Administrator</strong><small>Location approvals and marker management</small></div></details><button type="button" id="premiumInterest" class="secondary">Premium information</button><button type="button" id="premiumCheckout" style="background:#f59e0b;color:#111827">Test $5/month Premium checkout</button><p id="premiumInfo" hidden>Premium is $5 AUD/month. Stripe sandbox checkout is available for testing only. Payment does not yet activate membership until the verified subscription webhook is installed.</p></div><button type="button" class="secondary" id="memberSignOut" hidden>Sign out</button><p id="memberMessage" role="status" aria-live="polite"></p></dialog>
 <div id="map"></div>
 
 
@@ -1764,6 +1764,41 @@ for (const [field,menu,button] of [['start','startChoice','startUseLocation'],['
 const membershipTier=document.getElementById('membershipTier');
 const premiumInfo=document.getElementById('premiumInfo');
 document.getElementById('premiumInterest').addEventListener('click',()=>{premiumInfo.hidden=!premiumInfo.hidden});
+  // Stripe sandbox Checkout: user identity is verified by the Edge Function.
+  // Premium is NOT granted on redirect; a verified Stripe webhook is required.
+  const premiumCheckoutButton=document.getElementById('premiumCheckout');
+  premiumCheckoutButton.addEventListener('click',async()=>{
+    if(!memberAccessToken){
+      memberMessage.textContent='Sign in to your Truckies Map account before starting checkout.';
+      return;
+    }
+    premiumCheckoutButton.disabled=true;
+    memberMessage.textContent='Opening secure Stripe sandbox checkout…';
+    try{
+      const response=await fetch(SUPABASE_URL+'/functions/v1/create-premium-checkout',{
+        method:'POST',
+        headers:{apikey:SUPABASE_PUBLISHABLE_KEY,Authorization:'Bearer '+memberAccessToken,'Content-Type':'application/json'},
+        body:'{}'
+      });
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok)throw Error(result.error||'Checkout request failed (HTTP '+response.status+')');
+      const checkoutUrl=new URL(result.url);
+      if(checkoutUrl.protocol!=='https:'||checkoutUrl.hostname!=='checkout.stripe.com')throw Error('Unexpected checkout destination');
+      window.location.assign(checkoutUrl.href);
+    }catch(error){
+      memberMessage.textContent='Checkout unavailable: '+error.message;
+      premiumCheckoutButton.disabled=false;
+    }
+  });
+  const checkoutOutcome=new URLSearchParams(window.location.search).get('checkout');
+  if(checkoutOutcome==='success'){
+    premiumInfo.hidden=false;
+    premiumInfo.textContent='Sandbox checkout returned. Premium is NOT activated yet; verified Stripe webhook setup is still required.';
+  }else if(checkoutOutcome==='cancelled'){
+    premiumInfo.hidden=false;
+    premiumInfo.textContent='Checkout cancelled. No membership change was made.';
+  }
+
 async function updateMembershipStatus(token,userId){
   membershipTier.textContent=userId===ADMIN_UID?'Administrator':'Free member';
   if(!token||!userId||userId===ADMIN_UID)return;
