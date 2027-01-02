@@ -1675,6 +1675,19 @@ header h1 { flex: 1 1 180px; }
         byId('pubLon').value=e.lngLat.lng.toFixed(6);
         pubMsg('Location selected. Submit the details below.');
       });
+        // Explain browser validation failures that otherwise prevent submit events.
+        byId('publicForm').addEventListener('invalid', e=>{
+          const field=e.target;
+          pubMsg('Cannot submit: check '+(field.labels?.[0]?.textContent || field.id || 'required field')+'. '+field.validationMessage);
+        },true);
+        byId('publicForm').querySelector('button[type="submit"]').addEventListener('click',()=>{
+          const form=byId('publicForm');
+          if(!form.checkValidity()){
+            const invalid=form.querySelector(':invalid');
+            pubMsg('Please complete '+(invalid?.labels?.[0]?.textContent || invalid?.id || 'the highlighted field')+' before submitting.');
+            invalid?.reportValidity();
+          }else pubMsg('Sending BBQ suggestion for approval...');
+        });
       byId('publicForm').addEventListener('submit',async e=>{
         e.preventDefault();
         const lat=Number(byId('pubLat').value),lon=Number(byId('pubLon').value);
