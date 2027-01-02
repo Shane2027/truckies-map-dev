@@ -115,7 +115,7 @@ header h1 { flex: 1 1 180px; }
     <div class="route-grid"><div class="route-field"><label for="start">From</label>
     <input type="text" id="start" placeholder="Town, address or GPS">
     <div id="startSuggestions" style="background:#1e293b;border:1px solid #475569;border-radius:6px;max-height:160px;overflow:auto;display:none;position:fixed;z-index:2000;min-width:220px;"></div>
-    <button type="button" class="secondary" id="startFromMe" style="margin-top:4px;font-size:12px;padding:6px 10px;width:auto">⌖ Use my location</button>
+    <!-- startFromMe button removed; location option now in From dropdown -->
     </div>
     <div class="route-field"><label for="end">To</label>
     <input type="text" id="end" placeholder="Destination or GPS">
@@ -1031,17 +1031,10 @@ header h1 { flex: 1 1 180px; }
     document.getElementById('start').addEventListener('input', e => showSuggestions(e.target, 'startSuggestions'));
     document.getElementById('end').addEventListener('input', e => showSuggestions(e.target, 'endSuggestions'));
     document.getElementById('mapSearchInput').addEventListener('input', e => showSuggestions(e.target, 'mapSearchResults'));
+    document.getElementById('start').addEventListener('focus', () => showSuggestions(document.getElementById('start'), 'startSuggestions'));
     document.getElementById('start').addEventListener('blur', () => setTimeout(() => document.getElementById('startSuggestions').style.display='none', 200));
     document.getElementById('end').addEventListener('blur', () => setTimeout(() => document.getElementById('endSuggestions').style.display='none', 200));
     document.getElementById('mapSearchInput').addEventListener('blur', () => setTimeout(() => { const el=document.getElementById('mapSearchResults'); if(el) el.style.display='none'; }, 200));
-    document.getElementById('startFromMe').addEventListener('click', () => {
-      if (!navigator.geolocation) { document.getElementById('infoBar').textContent = 'Location unavailable.'; return; }
-      document.getElementById('infoBar').textContent = 'Getting your location for start…';
-      navigator.geolocation.getCurrentPosition(pos => {
-        document.getElementById('start').value = pos.coords.latitude.toFixed(6) + ', ' + pos.coords.longitude.toFixed(6);
-        document.getElementById('infoBar').textContent = 'Start set to your current location.';
-      }, err => document.getElementById('infoBar').textContent = 'Location error: ' + err.message, { enableHighAccuracy: true, timeout: 15000 });
-    });
 
     window.cancelRoute = function() {
       if (map.getLayer('route-line')) map.removeLayer('route-line');
@@ -1059,14 +1052,31 @@ header h1 { flex: 1 1 180px; }
       clearTimeout(suggestTimer);
       const q = input.value.trim();
       const list = document.getElementById(listId);
-      if (q.length < 2) {
-        list.style.display = 'none';
-        return;
-      }
       const rect = input.getBoundingClientRect();
       list.style.left = rect.left + 'px';
       list.style.top = (rect.bottom + 4) + 'px';
-      list.style.width = Math.max(rect.width, 260) + 'px';
+      list.style.width = Math.max(rect.width, 220) + 'px';
+      list.innerHTML = '';
+      if (input.id === 'start' && q.length === 0) {
+        const div = document.createElement('div');
+        div.style.padding = '8px 10px';
+        div.style.cursor = 'pointer';
+        div.style.fontSize = '13px';
+        div.textContent = '⌖ Use my location';
+        div.onmousedown = (ev) => {
+          ev.preventDefault();
+          list.style.display = 'none';
+          if (!navigator.geolocation) { document.getElementById('infoBar').textContent = 'Location unavailable.'; return; }
+          navigator.geolocation.getCurrentPosition(pos => {
+            input.value = pos.coords.latitude.toFixed(6) + ', ' + pos.coords.longitude.toFixed(6);
+            document.getElementById('infoBar').textContent = 'Start set to your location.';
+          }, err => document.getElementById('infoBar').textContent = 'Location error: ' + err.message, { enableHighAccuracy: true, timeout: 15000 });
+        };
+        list.appendChild(div);
+        list.style.display = 'block';
+        return;
+      }
+      if (q.length < 2) { list.style.display = 'none'; return; }
       suggestTimer = setTimeout(async () => {
         try {
           const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=au&limit=6&q=${encodeURIComponent(q)}`;
@@ -1074,10 +1084,7 @@ header h1 { flex: 1 1 180px; }
           if (!res.ok) throw new Error('search failed');
           const data = await res.json();
           list.innerHTML = '';
-          if (!data.length) {
-            list.style.display = 'none';
-            return;
-          }
+          if (!data.length) { list.style.display = 'none'; return; }
           data.forEach(item => {
             const div = document.createElement('div');
             div.style.padding = '8px 10px';
@@ -1091,7 +1098,6 @@ header h1 { flex: 1 1 180px; }
           list.style.display = 'block';
         } catch (e) {
           list.style.display = 'none';
-          console.warn('Suggestions failed', e);
         }
       }, 350);
     };
@@ -1218,7 +1224,7 @@ header h1 { flex: 1 1 180px; }
     }
 
     function routeNetworkCoverage(coords) {
-      if (!hvSources.length) return null;
+      if (typeof hvSources === 'undefined' || !hvSources.length) return null;
       let on = 0, total = 0;
       const step = Math.max(1, Math.floor(coords.length / 80));
       for (let i = 0; i < coords.length; i += step) {
