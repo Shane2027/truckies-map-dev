@@ -6,6 +6,7 @@
   <title>Truckies Map — Built by Truckies for Truckies</title>
   <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; height: 100vh; display: flex; flex-direction: column; background: #0f172a; color: #e2e8f0; }
@@ -1555,30 +1556,25 @@ header h1 { flex: 1 1 180px; }
         if (!response.ok) throw new Error((await response.text()).slice(0,200));
         return response.status === 204 ? [] : response.json();
       }
-      byId('adminLogin').addEventListener('submit', async e => {
-        e.preventDefault();
-        try {
-          const res = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=password', {
-            method:'POST', headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
-            body:JSON.stringify({email:byId('adminEmail').value.trim(),password:byId('adminPassword').value})
-          });
-          const data = await res.json();
-          byId('adminPassword').value = '';
-          if (!res.ok || !data.access_token || data.user?.id !== ADMIN_UID) throw new Error('Login failed or account is not an administrator.');
-          adminToken = data.access_token; isCreator=true; document.getElementById('adminReportFormArea').hidden=false;
-          byId('adminLogin').hidden = true;
-          byId('adminTools').hidden = false;
-          adminMsg('Administrator signed in.');
-          await refreshAdminLocations();
-          await refreshQueue();
-        } catch(err) { adminMsg(err.message); }
-      });
-      byId('adminSignOut').addEventListener('click', () => {
-        adminToken=null; isCreator=false; document.getElementById('adminReportFormArea').hidden=true; choosingLocation=false; finishMarkerEdit(false); loadVerifiedLocations(); byId('adminTools').hidden=true;
-        byId('adminLogin').hidden=false; byId('locationForm').hidden=true;
-        adminMsg('Signed out.');
-      });
-      byId('pickLocation').addEventListener('click', () => {
+              byId('adminLogin').addEventListener('submit', async e => {
+          e.preventDefault();
+          try {
+            const {data,error}=await authClient.auth.signInWithPassword({email:byId('adminEmail').value.trim(),password:byId('adminPassword').value});
+            byId('adminPassword').value='';
+            if(error || data.user?.id!==ADMIN_UID){
+              if(data.session)await authClient.auth.signOut();
+              throw new Error('Login failed or account is not an administrator.');
+            }
+            await restoreMembershipSession(data.session,data.user);
+            adminMsg('Administrator signed in.');
+          } catch(err){adminMsg(err.message);}
+        });
+        byId('adminSignOut').addEventListener('click',async()=>{
+          await authClient.auth.signOut();
+          clearMemberSession();
+          adminMsg('Signed out.');
+        });
+byId('pickLocation').addEventListener('click', () => {
         finishMarkerEdit(false); choosingLocation=true; byId('locationId').value='';
         byId('locationForm').reset();byId('locVerifyType').value='driver_verified'; byId('locationForm').hidden=false;
         addMode=addBypassMode=addAmenityMode=addFlashMode=addTruckParkMode=addHookupMode=false;
@@ -1920,36 +1916,93 @@ async function updateMembershipStatus(token,userId){
   document.getElementById('publicPick').addEventListener('click',e=>{if(currentMembershipRole==='visitor'){e.preventDefault();e.stopImmediatePropagation();}},true);
   for(const id of ['publicRoadReportForm','publicForm'])document.getElementById(id).addEventListener('submit',e=>{if(currentMembershipRole==='visitor'){e.preventDefault();e.stopImmediatePropagation();}},true);
   setTimeout(applyMembershipAccess,0);
-// Customer login is separate from Shane's administrator controls.
-let memberAccessToken=null;
-const memberDialog=document.getElementById('memberDialog'),memberMessage=document.getElementById('memberMessage');
-document.getElementById('memberButton').addEventListener('click',()=>memberDialog.showModal());
-async function memberAuth(action){
- const email=document.getElementById('memberEmail').value.trim(),password=document.getElementById('memberPassword').value;
- if(!email||password.length<6){memberMessage.textContent='Enter an email and password (at least 6 characters).';return;}
- const signup=action==='signup',endpoint=signup?'/auth/v1/signup':'/auth/v1/token?grant_type=password';
- memberMessage.textContent=signup?'Creating account…':'Signing in…';
- try{const r=await fetch(SUPABASE_URL+endpoint,{method:'POST',headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({email,password})});const data=await r.json();
- if(!r.ok)throw Error(data.msg||data.error_description||data.message||'Authentication failed');
- document.getElementById('memberPassword').value='';
- if(data.access_token){memberAccessToken=data.access_token;currentMembershipRole=data.user?.id===ADMIN_UID?'admin':'visitor';applyMembershipAccess();await loadVerifiedLocations();document.getElementById('memberButton').textContent='👤 Account';document.getElementById('memberSignOut').hidden=false;memberMessage.textContent='Signed in.';await updateMembershipStatus(data.access_token,data.user?.id);if(data.user?.id===ADMIN_UID){
-      adminToken=data.access_token;isCreator=true;
-      document.getElementById('adminArea').hidden=false;
-      document.getElementById('adminTools').hidden=false;
-      document.getElementById('adminReportFormArea').hidden=false;
-      adminMsg('Administrator signed in.');
-      await refreshAdminLocations();await refreshQueue();
-    }else{
-      document.getElementById('adminArea').hidden=true;
-      document.getElementById('adminTools').hidden=true;
-    }}
- else memberMessage.textContent='Check your email to confirm your account, then sign in.';
- }catch(e){memberMessage.textContent='Sign-in failed: '+(e.message||'Please check your email and password.');}
-}
-document.getElementById('memberForm').addEventListener('submit',e=>{e.preventDefault();memberAuth('signin')});
-document.getElementById('memberSignUp').addEventListener('click',()=>memberAuth('signup'));
-document.getElementById('memberSignOut').addEventListener('click',()=>{memberAccessToken=null;clearBBQPreview();currentMembershipRole='visitor';applyMembershipAccess();adminToken=null;isCreator=false;choosingLocation=false;finishMarkerEdit(false);document.getElementById('adminArea').hidden=true;document.getElementById('adminTools').hidden=true;document.getElementById('adminReportFormArea').hidden=true;loadVerifiedLocations();document.getElementById('memberButton').textContent='👤 Sign in';document.getElementById('memberSignOut').hidden=true;membershipTier.textContent='Guest: Free map access';memberMessage.textContent='Signed out.'});
-
+  // Supabase Auth owns persisted and refreshed sessions. RLS remains authoritative.
+  let memberAccessToken=null;
+  const memberDialog=document.getElementById('memberDialog'),memberMessage=document.getElementById('memberMessage');
+  document.getElementById('memberButton').addEventListener('click',()=>memberDialog.showModal());
+  let membershipRestoreGeneration=0;
+  function clearMemberSession(){
+    membershipRestoreGeneration++;
+    memberAccessToken=null;adminToken=null;isCreator=false;
+    currentMembershipRole='visitor';choosingLocation=false;
+    finishMarkerEdit(false);clearBBQPreview();
+    document.getElementById('adminArea').hidden=true;
+    document.getElementById('adminTools').hidden=true;
+    document.getElementById('adminReportFormArea').hidden=true;
+    document.getElementById('adminLogin').hidden=true;
+    document.getElementById('memberButton').textContent='👤 Sign in';
+    document.getElementById('memberSignOut').hidden=true;
+    membershipTier.textContent='Guest: Free map access';
+    applyMembershipAccess();
+    loadVerifiedLocations();
+  }
+  async function restoreMembershipSession(session,user){
+    const generation=++membershipRestoreGeneration;
+    if(!session?.access_token || !user?.id){clearMemberSession();return;}
+    memberAccessToken=session.access_token;
+    const isAdmin=user.id===ADMIN_UID;
+    currentMembershipRole=isAdmin?'admin':'visitor';
+    adminToken=isAdmin?session.access_token:null;
+    isCreator=isAdmin;
+    document.getElementById('memberButton').textContent='👤 Account';
+    document.getElementById('memberSignOut').hidden=false;
+    document.getElementById('adminArea').hidden=!isAdmin;
+    document.getElementById('adminTools').hidden=!isAdmin;
+    document.getElementById('adminReportFormArea').hidden=!isAdmin;
+    document.getElementById('adminLogin').hidden=true;
+    membershipTier.textContent=isAdmin?'Administrator':'Free member';
+    applyMembershipAccess();
+    if(!isAdmin){
+      await updateMembershipStatus(session.access_token,user.id);
+    } else {
+      await refreshQueue();
+    }
+    if(generation!==membershipRestoreGeneration)return;
+    await loadVerifiedLocations();
+    memberMessage.textContent='Account session restored.';
+  }
+  async function memberAuth(action){
+    const email=document.getElementById('memberEmail').value.trim(),password=document.getElementById('memberPassword').value;
+    if(!email||password.length<6){memberMessage.textContent='Enter an email and password (at least 6 characters).';return;}
+    memberMessage.textContent=action==='signup'?'Creating account…':'Signing in…';
+    try{
+      const {data,error}=action==='signup'
+        ? await authClient.auth.signUp({email,password})
+        : await authClient.auth.signInWithPassword({email,password});
+      document.getElementById('memberPassword').value='';
+      if(error)throw error;
+      if(data.session && data.user){
+        await restoreMembershipSession(data.session,data.user);
+        memberMessage.textContent='Signed in.';
+      }else memberMessage.textContent='Check your email to confirm your account, then sign in.';
+    }catch(e){memberMessage.textContent='Sign-in failed: '+(e.message||'Please check your email and password.');}
+  }
+  document.getElementById('memberForm').addEventListener('submit',e=>{e.preventDefault();memberAuth('signin')});
+  document.getElementById('memberSignUp').addEventListener('click',()=>memberAuth('signup'));
+  document.getElementById('memberSignOut').addEventListener('click',async()=>{
+    try{await authClient.auth.signOut();clearMemberSession();memberMessage.textContent='Signed out.';}
+    catch(e){memberMessage.textContent='Sign-out failed: '+e.message;}
+  });
+  authClient.auth.onAuthStateChange((event,session)=>{
+    if(event==='TOKEN_REFRESHED' && session){
+      memberAccessToken=session.access_token;
+      if(currentMembershipRole==='admin')adminToken=session.access_token;
+      // Recheck subscription after refresh without blocking Supabase's auth callback.
+      setTimeout(()=>restoreMembershipSession(session,session.user),0);
+    }
+    if(event==='SIGNED_OUT')setTimeout(clearMemberSession,0);
+  });
+  (async()=>{
+    try{
+      const {data:{session},error}=await authClient.auth.getSession();
+      if(error)throw error;
+      if(session){
+        const {data:{user},error:userError}=await authClient.auth.getUser();
+        if(userError)throw userError;
+        if(user)await restoreMembershipSession(session,user);
+      }
+    }catch(e){console.warn('Could not restore session:',e);memberMessage.textContent='Please sign in again.';}
+  })();
 map.on('load', () => {
       addMarkers();
       addTruckParks();
