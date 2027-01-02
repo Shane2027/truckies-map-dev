@@ -115,7 +115,7 @@ header h1 { flex: 1 1 180px; }
     <div class="route-grid"><div class="route-field"><label for="start">From</label>
     <input type="text" id="start" placeholder="Town, address or GPS">
     <div id="startSuggestions" style="background:#1e293b;border:1px solid #475569;border-radius:6px;max-height:160px;overflow:auto;display:none;position:fixed;z-index:2000;min-width:220px;"></div>
-    <button type="button" class="secondary" id="startFromMe" style="margin-top:6px;font-size:13px">⌖ Start from my location</button>
+    <button type="button" class="secondary" id="startFromMe" style="margin-top:4px;font-size:12px;padding:6px 10px;width:auto">⌖ Use my location</button>
     </div>
     <div class="route-field"><label for="end">To</label>
     <input type="text" id="end" placeholder="Destination or GPS">
@@ -197,7 +197,7 @@ header h1 { flex: 1 1 180px; }
 </details>
     <button class="secondary" id="startNavBtn" onclick="startNavigation()" style="display:none;margin-top:6px;width:auto;min-height:36px;padding:6px 14px;">Start Now</button>
     <button class="secondary" id="cancelRouteBtn" onclick="cancelRoute()" style="display:none;margin-top:6px;width:auto;min-height:36px;padding:6px 14px;margin-left:8px;">Cancel route</button>
-    <div id="directionsPanel" style="display:none;margin-top:12px;max-height:220px;overflow:auto;background:#1e293b;border-radius:8px;padding:10px;font-size:12px;"></div>
+    <div id="directionsPanel" style="display:none;margin-top:12px;max-height:220px;overflow:auto;background:transparent;border:1px solid #475569;border-radius:8px;padding:8px;font-size:12px;"></div>
 
       
       <section id="roadReports" style="margin-top:14px;border-top:1px solid #475569;padding-top:12px"><details><summary style="cursor:pointer;font-weight:700">⚠️ Temporary Road Reports (24 hours)</summary><label style="display:flex;gap:8px;align-items:center"><input id="showRoadReports" type="checkbox" checked style="width:18px"> Show reports</label><button type="button" class="secondary" id="refreshRoadReports">Refresh reports</button><p id="roadReportStatus" role="status" style="font-size:12px">Loading reports…</p><button type="button" id="publicRoadReportButton">+ Report Road Condition</button><form id="publicRoadReportForm" hidden><label for="publicRoadType">Report type</label><select id="publicRoadType"><option value="roadworks">Roadworks</option><option value="breakdown">Broken-down vehicle</option><option value="road_hazard">Road hazard</option><option value="flash_for_cash">📷 Flash for Cash</option><option value="bbq">🍖 BBQ</option><option value="road_closure">Road closure</option><option value="parking_restriction">Temporary parking restriction</option></select><label for="publicRoadLat">Latitude</label><input id="publicRoadLat" type="number" step="any" min="-90" max="90" required><label for="publicRoadLon">Longitude</label><input id="publicRoadLon" type="number" step="any" min="-180" max="180" required><label for="publicRoadNotes">Details (optional)</label><input id="publicRoadNotes" maxlength="500"><button type="submit">Submit 24-hour report</button><button type="button" id="cancelPublicRoad" class="secondary">Cancel</button></form><div id="adminReportFormArea" hidden><h2>Add road condition (administrator)</h2><button type="button" id="pickRoadReport">📍 Select on map</button><form id="roadReportForm"><label for="roadReportType">Type</label><select id="roadReportType"><option value="roadworks">Roadworks</option><option value="breakdown">Broken-down vehicle</option><option value="road_hazard">Road hazard</option><option value="flash_for_cash">📷 Flash for Cash</option><option value="bbq">🍖 BBQ</option><option value="road_closure">Road closure</option><option value="parking_restriction">Temporary parking restriction</option></select><label for="roadReportLat">Latitude</label><input id="roadReportLat" type="number" step="any" min="-90" max="90" required><label for="roadReportLon">Longitude</label><input id="roadReportLon" type="number" step="any" min="-180" max="180" required><label for="roadReportNotes">Notes</label><input id="roadReportNotes" maxlength="500"><button type="submit">Publish for 24 hours</button></form></div></details></section>
@@ -1192,24 +1192,29 @@ header h1 { flex: 1 1 180px; }
     }
 
     async function ensureNetworkForVehicle() {
-      const target = networkForVehicle();
-      if (!target) return null;
-      const stateSel = document.getElementById('networkState');
-      const folderSel = document.getElementById('nswFolder');
-      if (stateSel.value !== target.state) {
-        stateSel.value = target.state;
-        stateSel.dispatchEvent(new Event('change'));
-        await new Promise(r => setTimeout(r, 800));
-      }
-      if (folderSel.value !== target.folder) {
+      try {
+        const target = networkForVehicle();
+        if (!target) return null;
+        const stateSel = document.getElementById('networkState');
+        const folderSel = document.getElementById('nswFolder');
+        if (!stateSel || !folderSel) return null;
+        if (stateSel.value !== target.state) {
+          stateSel.value = target.state;
+          stateSel.dispatchEvent(new Event('change'));
+          await new Promise(r => setTimeout(r, 400));
+        }
         const opt = Array.from(folderSel.options).find(o => o.value === target.folder || o.textContent === target.folder);
         if (opt) folderSel.value = opt.value;
+        if (!hvLoaded || hvLoaded.state !== target.state) {
+          const btn = document.getElementById('loadHostedNetwork');
+          if (btn) btn.click();
+          await new Promise(r => setTimeout(r, 800));
+        }
+        return target;
+      } catch (e) {
+        console.warn('Network overlay skipped', e);
+        return null;
       }
-      if (!hvLoaded || hvLoaded.state !== target.state) {
-        document.getElementById('loadHostedNetwork').click();
-        await new Promise(r => setTimeout(r, 2500));
-      }
-      return target;
     }
 
     function routeNetworkCoverage(coords) {
@@ -1265,9 +1270,9 @@ header h1 { flex: 1 1 180px; }
         return;
       }
 
-      info.textContent = 'Loading matching network overlay…';
-      const matched = await ensureNetworkForVehicle();
       info.textContent = 'Calculating route…';
+      let matched = null;
+      try { matched = await ensureNetworkForVehicle(); } catch (e) { matched = null; }
 
       // GraphHopper free tier only allows car / bike / foot profiles.
       // Paid plans unlock truck / small_truck and height/width restrictions.
