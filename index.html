@@ -1748,7 +1748,9 @@ document.getElementById('roadReportForm').addEventListener('submit',async e=>{
 
 // Offer current position only when the user clicks the button (no auto-focus popup).
 for (const [field,menu,button] of [['start','startChoice','startUseLocation'],['end','endChoice','endUseLocation']]) {
- document.getElementById(button).addEventListener('click',()=>{
+ const locationButton=document.getElementById(button);
+   if(!locationButton)continue;
+   locationButton.addEventListener('click',()=>{
    if(!navigator.geolocation){document.getElementById('infoBar').textContent='Location is unavailable in this browser.';return;}
    document.getElementById('infoBar').textContent='Finding your current location…';
    navigator.geolocation.getCurrentPosition(pos=>{
