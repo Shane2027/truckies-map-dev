@@ -104,7 +104,7 @@ header h1 { flex: 1 1 180px; }
     <button id="memberButton" type="button" class="secondary">👤 Sign in</button>
   </header>
 
-  <dialog id="memberDialog" aria-labelledby="memberTitle"><form method="dialog" class="member-close"><button type="submit" aria-label="Close">✕</button></form><h2 id="memberTitle">🚛 Truckies Map Account</h2><p>Sign in or create an account. Visitors can view locations and use basic routing. Premium will be offered as a monthly subscription.</p><form id="memberForm"><label for="memberEmail">Email</label><input id="memberEmail" type="email" autocomplete="email" required><label for="memberPassword">Password</label><input id="memberPassword" type="password" minlength="6" autocomplete="current-password" required><div class="member-actions"><button type="submit" id="memberSignIn">Sign in</button><button type="button" class="secondary" id="memberSignUp">Create account</button></div></form><div id="membershipPanel" class="membership-panel"><h3>Membership</h3><p id="membershipTier">Guest: Free map access</p><details class="membership-options"><summary>View membership options</summary><div><strong>Free</strong><small>Locations, road reports and basic routes</small></div><div><strong>Premium</strong><small>Monthly membership: vehicle network tools, location suggestions and road reports. Truck-safe routing coming soon</small></div><div><strong>Administrator</strong><small>Location approvals and marker management</small></div></details><button type="button" id="premiumInterest" class="secondary">Premium information</button><button type="button" id="premiumCheckout" style="background:#f59e0b;color:#111827">Test $5/month Premium checkout</button><p id="premiumInfo" hidden>Premium is $5 AUD/month. Stripe sandbox checkout is available for testing only. Payment does not yet activate membership until the verified subscription webhook is installed.</p></div><button type="button" class="secondary" id="memberSignOut" hidden>Sign out</button><p id="memberMessage" role="status" aria-live="polite"></p></dialog>
+  <dialog id="memberDialog" aria-labelledby="memberTitle"><form method="dialog" class="member-close"><button type="submit" aria-label="Close">✕</button></form><h2 id="memberTitle">🚛 Truckies Map Account</h2><p>Sign in or create an account. Visitors can view locations and use basic routing. Premium will be offered as a monthly subscription.</p><form id="memberForm"><label for="memberEmail">Email</label><input id="memberEmail" type="email" autocomplete="email" required><label for="memberPassword">Password</label><input id="memberPassword" type="password" minlength="6" autocomplete="current-password" required><div class="member-actions"><button type="submit" id="memberSignIn">Sign in</button><button type="button" class="secondary" id="memberSignUp">Create account</button></div></form><div id="membershipPanel" class="membership-panel"><h3>Membership</h3><p id="membershipTier">Guest: Free map access</p><details class="membership-options"><summary>View membership options</summary><div><strong>Free</strong><small>Locations, road reports and basic routes</small></div><div><strong>Premium</strong><small>Monthly membership: vehicle network tools, location suggestions and road reports. Truck-safe routing coming soon</small></div><div><strong>Administrator</strong><small>Location approvals and marker management</small></div></details><button type="button" id="premiumInterest" class="secondary">Premium information</button><button type="button" id="premiumCheckout" style="background:#f59e0b;color:#111827">Test $5/month Premium checkout</button><p id="premiumInfo" hidden>Premium is $5 AUD/month. Stripe sandbox checkout is available for testing only. Premium access activates after verified payment and membership sync.</p></div><button type="button" class="secondary" id="memberSignOut" hidden>Sign out</button><p id="memberMessage" role="status" aria-live="polite"></p></dialog>
 <div id="map"></div>
 
 
@@ -1496,9 +1496,29 @@ header h1 { flex: 1 1 180px; }
               });
               box.appendChild(directions);
             }
-          if (adminToken) {
+            if (currentMembershipRole === 'admin' && adminToken) {
             const edit = document.createElement('button'); edit.type='button'; edit.textContent='Edit / Move';
             edit.addEventListener('click',()=>openLocationEditor(item,marker)); box.appendChild(edit);
+            } else if (isBBQ && currentMembershipRole === 'premium' && memberAccessToken) {
+              const suggest = document.createElement('button');
+              suggest.type='button'; suggest.textContent='Suggest BBQ change / move';
+              suggest.addEventListener('click',()=>{
+                byId('quickAddType').value='inspection_station';
+                byId('publicForm').reset();
+                byId('pubCategory').value='inspection_station';
+                byId('pubName').value=item.name || 'BBQ location';
+                byId('pubLat').value=lat.toFixed(6);
+                byId('pubLon').value=lon.toFixed(6);
+                byId('pubState').value=item.state || 'QLD';
+                byId('pubNotes').value=('Change to existing BBQ ID '+item.id+': ').slice(0,500);
+                byId('publicForm').hidden=false;
+                plannerPanel.classList.remove('is-collapsed');
+                plannerToggle.textContent='Hide Planner';
+                plannerToggle.setAttribute('aria-expanded','true');
+                byId('publicForm').scrollIntoView({block:'nearest'});
+                pubMsg('Edit coordinates and details, then send for administrator approval. The original BBQ remains unchanged.');
+              });
+              box.appendChild(suggest);
           }
           const marker = new maplibregl.Marker({element:el,draggable:false})
             .setLngLat([lon,lat])
@@ -1793,7 +1813,7 @@ document.getElementById('premiumInterest').addEventListener('click',()=>{premium
   const checkoutOutcome=new URLSearchParams(window.location.search).get('checkout');
   if(checkoutOutcome==='success'){
     premiumInfo.hidden=false;
-    premiumInfo.textContent='Sandbox checkout returned. Premium is NOT activated yet; verified Stripe webhook setup is still required.';
+    premiumInfo.textContent='Sandbox checkout returned. Sign in again to refresh your Premium membership status.';
   }else if(checkoutOutcome==='cancelled'){
     premiumInfo.hidden=false;
     premiumInfo.textContent='Checkout cancelled. No membership change was made.';
@@ -1806,7 +1826,7 @@ async function updateMembershipStatus(token,userId){
     const response=await fetch(SUPABASE_URL+'/rest/v1/member_entitlements?select=plan,subscription_status,current_period_end&user_id=eq.'+encodeURIComponent(userId),{headers:{apikey:SUPABASE_PUBLISHABLE_KEY,Authorization:'Bearer '+token}});
     if(!response.ok)return;
     const rows=await response.json();const x=rows[0];
-    if(x&&x.plan==='premium'&&['active','trialing'].includes(x.subscription_status)&&(!x.current_period_end||Date.parse(x.current_period_end)>Date.now())){membershipTier.textContent='Premium member';currentMembershipRole='premium';applyMembershipAccess();}
+    if(x&&x.plan==='premium'&&['active','trialing'].includes(x.subscription_status)&&(!x.current_period_end||Date.parse(x.current_period_end)>Date.now())){membershipTier.textContent='Premium member';currentMembershipRole='premium';applyMembershipAccess();await loadVerifiedLocations();}
   }catch(error){console.warn('Membership status unavailable',error)}
 }
   // Membership UI gating. Supabase RLS must independently enforce write permissions.
@@ -1854,7 +1874,7 @@ async function memberAuth(action){
  try{const r=await fetch(SUPABASE_URL+endpoint,{method:'POST',headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({email,password})});const data=await r.json();
  if(!r.ok)throw Error(data.msg||data.error_description||data.message||'Authentication failed');
  document.getElementById('memberPassword').value='';
- if(data.access_token){memberAccessToken=data.access_token;currentMembershipRole=data.user?.id===ADMIN_UID?'admin':'visitor';applyMembershipAccess();document.getElementById('memberButton').textContent='👤 Account';document.getElementById('memberSignOut').hidden=false;memberMessage.textContent='Signed in.';await updateMembershipStatus(data.access_token,data.user?.id);if(data.user?.id===ADMIN_UID){
+ if(data.access_token){memberAccessToken=data.access_token;currentMembershipRole=data.user?.id===ADMIN_UID?'admin':'visitor';applyMembershipAccess();await loadVerifiedLocations();document.getElementById('memberButton').textContent='👤 Account';document.getElementById('memberSignOut').hidden=false;memberMessage.textContent='Signed in.';await updateMembershipStatus(data.access_token,data.user?.id);if(data.user?.id===ADMIN_UID){
       adminToken=data.access_token;isCreator=true;
       document.getElementById('adminArea').hidden=false;
       document.getElementById('adminTools').hidden=false;
