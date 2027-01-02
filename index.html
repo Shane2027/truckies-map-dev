@@ -1511,8 +1511,10 @@ header h1 { flex: 1 1 180px; }
                 byId('pubLon').value=lon.toFixed(6);
                 byId('pubState').value=item.state || 'QLD';
                 byId('pubNotes').value=('Change to existing BBQ ID '+item.id+': ').slice(0,500);
+                  marker.getPopup()?.remove();
                   startBBQPreview(lon,lat);
                   publicPicking=true;
+                  byId('suggestDetails').open=true;
                 byId('publicForm').hidden=false;
                 plannerPanel.classList.remove('is-collapsed');
                 plannerToggle.textContent='Hide Planner';
@@ -1646,7 +1648,18 @@ header h1 { flex: 1 1 180px; }
         function startBBQPreview(lon,lat){
           clearBBQPreview();
           const el=document.createElement('div');
-          el.textContent='📍';el.title='Drag proposed BBQ position';
+          el.textContent='📍';el.title='Drag pin or click to open Suggest a Location';
+          el.addEventListener('click',event=>{
+            event.stopPropagation();
+            const details=byId('suggestDetails');
+            details.open=true;
+            byId('publicForm').hidden=false;
+            plannerPanel.classList.remove('is-collapsed');
+            plannerToggle.textContent='Hide Planner';
+            plannerToggle.setAttribute('aria-expanded','true');
+            details.scrollIntoView({block:'nearest'});
+            pubMsg('Move the proposal pin or adjust the details, then send for approval.');
+          });
           el.style.cssText='font-size:32px;cursor:grab;filter:drop-shadow(0 2px 3px #0008)';
           bbqPreview=new maplibregl.Marker({element:el,draggable:true,anchor:'bottom'}).setLngLat([lon,lat]).addTo(map);
           bbqPreview.on('dragend',()=>{
