@@ -1511,6 +1511,7 @@ header h1 { flex: 1 1 180px; }
                 byId('pubLon').value=lon.toFixed(6);
                 byId('pubState').value=item.state || 'QLD';
                 byId('pubNotes').value=('Change to existing BBQ ID '+item.id+': ').slice(0,500);
+                  beginBBQSuggestion(lon,lat);
                 byId('publicForm').hidden=false;
                 plannerPanel.classList.remove('is-collapsed');
                 plannerToggle.textContent='Hide Planner';
@@ -1633,15 +1634,51 @@ header h1 { flex: 1 1 180px; }
 
 
       // Public submissions are write-only: visitors cannot read or approve submissions.
-      let publicPicking = false;
+              let bbqSuggestionMarker=null;
+        let bbqSuggestionPick=false;
+        function clearBBQSuggestion(){
+          bbqSuggestionPick=false;
+          if(bbqSuggestionMarker){bbqSuggestionMarker.remove();bbqSuggestionMarker=null;}
+        }
+        function syncBBQSuggestionPosition(lon,lat){
+          if(!Number.isFinite(lon)||!Number.isFinite(lat)||Math.abs(lat)>90||Math.abs(lon)>180)return;
+          byId('pubLat').value=lat.toFixed(6);
+          byId('pubLon').value=lon.toFixed(6);
+          if(bbqSuggestionMarker)bbqSuggestionMarker.setLngLat([lon,lat]);
+        }
+        function beginBBQSuggestion(lon,lat){
+          clearBBQSuggestion();
+          const el=document.createElement('div');
+          el.textContent='📍';
+          el.title='Drag to suggest a new BBQ location';
+          el.style.cssText='font-size:30px;cursor:grab;filter:drop-shadow(0 2px 3px #0008)';
+          bbqSuggestionMarker=new maplibregl.Marker({element:el,draggable:true,anchor:'bottom'})
+            .setLngLat([lon,lat]).addTo(map);
+          bbqSuggestionMarker.on('dragend',()=>{
+            const pos=bbqSuggestionMarker.getLngLat();
+            syncBBQSuggestionPosition(pos.lng,pos.lat);
+            pubMsg('Proposed BBQ position updated. Send for approval when ready.');
+          });
+          bbqSuggestionPick=true;
+          pubMsg('Drag the orange proposal pin or click a new map position. The original BBQ stays unchanged.');
+        }
+        for(const id of ['pubLat','pubLon'])byId(id).addEventListener('change',()=>{
+          if(bbqSuggestionMarker)syncBBQSuggestionPosition(Number(byId('pubLon').value),Number(byId('pubLat').value));
+        });
+        map.on('click',e=>{
+          if(!bbqSuggestionPick||!bbqSuggestionMarker)return;
+          syncBBQSuggestionPosition(e.lngLat.lng,e.lngLat.lat);
+          pubMsg('Proposed BBQ position selected. The original marker has not moved.');
+        });
+        let publicPicking = false;
       const pubMsg = text => { byId('publicMessage').textContent=text; };
       byId('publicPick').addEventListener('click',()=>{
-        publicPicking=true; choosingLocation=false;
+                  clearBBQSuggestion(); publicPicking=true; choosingLocation=false;
         byId('publicForm').reset();byId('pubCategory').value=byId('quickAddType').value;byId('publicForm').hidden=false;
         pubMsg('Click the map to set coordinates, then complete the form.');
       });
       byId('publicCancel').addEventListener('click',()=>{
-        publicPicking=false;byId('publicForm').hidden=true;pubMsg('Cancelled.');
+                  publicPicking=false;clearBBQSuggestion();byId('publicForm').hidden=true;pubMsg('Cancelled.');
       });
       map.on('click',e=>{
         if (!publicPicking) return;
@@ -1671,7 +1708,7 @@ header h1 { flex: 1 1 180px; }
               try{const error=await res.json();details=[error.code,error.message,error.hint].filter(Boolean).join(' | ');}catch{}
               throw new Error('Submission failed ('+res.status+'). '+details.slice(0,350));
             }
-          byId('publicForm').hidden=true;pubMsg('Thanks. Your location was submitted for Shane to review.');
+                      clearBBQSuggestion();byId('publicForm').hidden=true;pubMsg('Thanks. Your location was submitted for Shane to review.');
         } catch(err){pubMsg(err.message);} finally {if(btn)btn.disabled=false;}
       });
       // Approval is limited by Supabase RLS to Shane's authenticated user.
@@ -1897,7 +1934,7 @@ async function memberAuth(action){
 }
 document.getElementById('memberForm').addEventListener('submit',e=>{e.preventDefault();memberAuth('signin')});
 document.getElementById('memberSignUp').addEventListener('click',()=>memberAuth('signup'));
-document.getElementById('memberSignOut').addEventListener('click',()=>{memberAccessToken=null;currentMembershipRole='visitor';applyMembershipAccess();adminToken=null;isCreator=false;choosingLocation=false;finishMarkerEdit(false);document.getElementById('adminArea').hidden=true;document.getElementById('adminTools').hidden=true;document.getElementById('adminReportFormArea').hidden=true;loadVerifiedLocations();document.getElementById('memberButton').textContent='👤 Sign in';document.getElementById('memberSignOut').hidden=true;membershipTier.textContent='Guest: Free map access';memberMessage.textContent='Signed out.'});
+document.getElementById('memberSignOut').addEventListener('click',()=>{memberAccessToken=null;clearBBQSuggestion();currentMembershipRole='visitor';applyMembershipAccess();adminToken=null;isCreator=false;choosingLocation=false;finishMarkerEdit(false);document.getElementById('adminArea').hidden=true;document.getElementById('adminTools').hidden=true;document.getElementById('adminReportFormArea').hidden=true;loadVerifiedLocations();document.getElementById('memberButton').textContent='👤 Sign in';document.getElementById('memberSignOut').hidden=true;membershipTier.textContent='Guest: Free map access';memberMessage.textContent='Signed out.'});
 
 map.on('load', () => {
       addMarkers();
