@@ -1378,6 +1378,10 @@ header h1 { flex: 1 1 180px; }
     // Public, read-only Supabase connection. RLS permits only verified locations.
     const SUPABASE_URL = 'https://kcaqqjopksqbhdnktwku.supabase.co';
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_TPBrGh4ud6YAPTmURZ_hpw_dE67TTrC';
+    // Supabase Auth: persistent browser session and automatic token refresh.
+    const authClient = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    });
     let verifiedLocationMarkers = [];
     const locationSymbols = {
       inspection_station: '🍖', roadhouse: '⛽',
