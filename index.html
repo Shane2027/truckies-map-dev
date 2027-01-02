@@ -1771,9 +1771,42 @@ async function updateMembershipStatus(token,userId){
     const response=await fetch(SUPABASE_URL+'/rest/v1/member_entitlements?select=plan,subscription_status,current_period_end&user_id=eq.'+encodeURIComponent(userId),{headers:{apikey:SUPABASE_PUBLISHABLE_KEY,Authorization:'Bearer '+token}});
     if(!response.ok)return;
     const rows=await response.json();const x=rows[0];
-    if(x&&x.plan==='premium'&&['active','trialing'].includes(x.subscription_status)&&(!x.current_period_end||Date.parse(x.current_period_end)>Date.now()))membershipTier.textContent='Premium member';
+    if(x&&x.plan==='premium'&&['active','trialing'].includes(x.subscription_status)&&(!x.current_period_end||Date.parse(x.current_period_end)>Date.now())){membershipTier.textContent='Premium member';currentMembershipRole='premium';applyMembershipAccess();}
   }catch(error){console.warn('Membership status unavailable',error)}
 }
+  // Membership UI gating. Supabase RLS must independently enforce write permissions.
+  let currentMembershipRole='visitor';
+  function applyMembershipAccess(){
+    const premium=currentMembershipRole==='premium'||currentMembershipRole==='admin';
+    const admin=currentMembershipRole==='admin';
+    for(const id of ['publicRoadReportButton','publicPick']){
+      const el=document.getElementById(id);
+      if(el){el.disabled=!premium;el.title=premium?'':'Premium membership required';}
+    }
+    for(const id of ['publicRoadReportForm','publicForm']){
+      const el=document.getElementById(id);if(el&&!premium)el.hidden=true;
+    }
+    const net=document.getElementById('networkTools');
+    if(net){net.querySelectorAll('select,button,input').forEach(el=>{el.disabled=!premium;});
+      if(!premium)net.open=false;
+      net.title=premium?'':'Premium membership required for vehicle-specific network overlays';
+    }
+    const profile=document.getElementById('vehicleProfile');
+    if(profile){profile.querySelectorAll('select,input').forEach(el=>{el.disabled=!premium;});if(!premium)profile.open=false;
+      profile.title=premium?'':'Premium membership required for vehicle profiles';}
+    const basic=document.getElementById('compactPlan');if(basic)basic.title='Basic route planning (not truck-specific)';
+    const notice=document.getElementById('membershipAccessNotice');
+    if(notice)notice.textContent=premium?'Premium tools enabled. Routing still requires vehicle-specific validation.':'Visitor: view markers and use basic routing. Sign in with Premium for vehicle networks and submissions.';
+    if(!premium && typeof hvUnload==='function'){hvUnload();}
+    if(admin)document.getElementById('adminArea').hidden=false;
+  }
+  const membershipAccessNotice=document.createElement('p');membershipAccessNotice.id='membershipAccessNotice';
+  membershipAccessNotice.style.cssText='font-size:12px;line-height:1.4;color:#fbbf24;margin:8px 0';
+  document.getElementById('vehicleProfile').before(membershipAccessNotice);
+  document.getElementById('publicRoadReportButton').addEventListener('click',e=>{if(currentMembershipRole==='visitor'){e.preventDefault();e.stopImmediatePropagation();}},true);
+  document.getElementById('publicPick').addEventListener('click',e=>{if(currentMembershipRole==='visitor'){e.preventDefault();e.stopImmediatePropagation();}},true);
+  for(const id of ['publicRoadReportForm','publicForm'])document.getElementById(id).addEventListener('submit',e=>{if(currentMembershipRole==='visitor'){e.preventDefault();e.stopImmediatePropagation();}},true);
+  setTimeout(applyMembershipAccess,0);
 // Customer login is separate from Shane's administrator controls.
 let memberAccessToken=null;
 const memberDialog=document.getElementById('memberDialog'),memberMessage=document.getElementById('memberMessage');
@@ -1786,7 +1819,7 @@ async function memberAuth(action){
  try{const r=await fetch(SUPABASE_URL+endpoint,{method:'POST',headers:{apikey:SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({email,password})});const data=await r.json();
  if(!r.ok)throw Error(data.msg||data.error_description||data.message||'Authentication failed');
  document.getElementById('memberPassword').value='';
- if(data.access_token){memberAccessToken=data.access_token;document.getElementById('memberButton').textContent='👤 Account';document.getElementById('memberSignOut').hidden=false;memberMessage.textContent='Signed in.';await updateMembershipStatus(data.access_token,data.user?.id);if(data.user?.id===ADMIN_UID){
+ if(data.access_token){memberAccessToken=data.access_token;currentMembershipRole=data.user?.id===ADMIN_UID?'admin':'visitor';applyMembershipAccess();document.getElementById('memberButton').textContent='👤 Account';document.getElementById('memberSignOut').hidden=false;memberMessage.textContent='Signed in.';await updateMembershipStatus(data.access_token,data.user?.id);if(data.user?.id===ADMIN_UID){
       adminToken=data.access_token;isCreator=true;
       document.getElementById('adminArea').hidden=false;
       document.getElementById('adminTools').hidden=false;
@@ -1802,7 +1835,7 @@ async function memberAuth(action){
 }
 document.getElementById('memberForm').addEventListener('submit',e=>{e.preventDefault();memberAuth('signin')});
 document.getElementById('memberSignUp').addEventListener('click',()=>memberAuth('signup'));
-document.getElementById('memberSignOut').addEventListener('click',()=>{memberAccessToken=null;adminToken=null;isCreator=false;choosingLocation=false;finishMarkerEdit(false);document.getElementById('adminArea').hidden=true;document.getElementById('adminTools').hidden=true;document.getElementById('adminReportFormArea').hidden=true;loadVerifiedLocations();document.getElementById('memberButton').textContent='👤 Sign in';document.getElementById('memberSignOut').hidden=true;membershipTier.textContent='Guest: Free map access';memberMessage.textContent='Signed out.'});
+document.getElementById('memberSignOut').addEventListener('click',()=>{memberAccessToken=null;currentMembershipRole='visitor';applyMembershipAccess();adminToken=null;isCreator=false;choosingLocation=false;finishMarkerEdit(false);document.getElementById('adminArea').hidden=true;document.getElementById('adminTools').hidden=true;document.getElementById('adminReportFormArea').hidden=true;loadVerifiedLocations();document.getElementById('memberButton').textContent='👤 Sign in';document.getElementById('memberSignOut').hidden=true;membershipTier.textContent='Guest: Free map access';memberMessage.textContent='Signed out.'});
 
 map.on('load', () => {
       addMarkers();
